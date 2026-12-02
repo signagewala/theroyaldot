@@ -6,10 +6,11 @@ import { FormEvent, useEffect, useState } from "react";
 
 const selectionTitles: Record<string, string> = {
   "full-property": "The complete property",
-  rooms: "Rooms & dormitory",
   hall: "Full banquet hall",
   "half-hall": "Half banquet hall",
   lawn: "The garden lawn",
+  rooms: "Guest rooms",
+  dormitory: "Dormitory",
 };
 
 const statusLabels: Record<string, string> = {
@@ -35,6 +36,7 @@ type Booking = {
   totalCost: number | null;
   internalNotes: string;
   createdAt: string;
+  roomCount: number;
 };
 
 type StaffUser = {
@@ -56,7 +58,17 @@ export default function AdminDashboard({
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<"bookings" | "team">("bookings");
+  const [activeTab, setActiveTab] = useState<"bookings" | "pricing" | "team">(
+    "bookings",
+  );
+  const [defaultSelectionCosts, setDefaultSelectionCosts] = useState<
+    Record<string, number>
+  >({});
+  const [defaultExtendedLawnCost, setDefaultExtendedLawnCost] = useState<
+    number | null
+  >(null);
+  const [defaultRoomCost, setDefaultRoomCost] = useState<number | null>(null);
+  const [defaultDormitoryCost, setDefaultDormitoryCost] = useState<number | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -69,8 +81,12 @@ export default function AdminDashboard({
             ? await Promise.all([
                 fetch("/api/admin/bookings", { cache: "no-store" }),
                 fetch("/api/admin/users", { cache: "no-store" }),
+                fetch("/api/admin/pricing", { cache: "no-store" }),
               ])
-            : [await fetch("/api/admin/bookings", { cache: "no-store" })];
+            : await Promise.all([
+                fetch("/api/admin/bookings", { cache: "no-store" }),
+                fetch("/api/admin/pricing", { cache: "no-store" }),
+              ]);
 
         const bookingResult = await responses[0].json();
         if (!responses[0].ok)
@@ -83,6 +99,21 @@ export default function AdminDashboard({
           if (!responses[1].ok)
             throw new Error(userResult.error || "Unable to load team members.");
           if (!cancelled) setUsers(userResult.users);
+        }
+
+        const pricingIndex = role === "admin" ? 2 : 1;
+        if (responses[pricingIndex]) {
+          const pricingResult = await responses[pricingIndex].json();
+          if (!responses[pricingIndex].ok)
+            throw new Error(
+              pricingResult.error || "Unable to load suggested costs.",
+            );
+          if (!cancelled) {
+            setDefaultSelectionCosts(pricingResult.selectionCosts || {});
+            setDefaultExtendedLawnCost(pricingResult.extendedLawnCost ?? null);
+            setDefaultRoomCost(pricingResult.roomCostPerRoom ?? null);
+            setDefaultDormitoryCost(pricingResult.dormitoryCost ?? null);
+          }
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -164,6 +195,52 @@ export default function AdminDashboard({
         saveError instanceof Error
           ? saveError.message
           : "Unable to save pricing.",
+      );
+    }
+  }
+
+  async function saveDefaultPricing(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    const form = event.currentTarget;
+    const data = new FormData(form);
+
+    const selectionCosts: Record<string, number> = {
+      "full-property": Number(data.get("cost-full-property") || 0),
+      hall: Number(data.get("cost-hall") || 0),
+      "half-hall": Number(data.get("cost-half-hall") || 0),
+      lawn: Number(data.get("cost-lawn") || 0),
+    };
+    const lawnValue = data.get("cost-extended-lawn");
+    const roomCost = Number(data.get("cost-per-room") || 0);
+    const dormitoryCost = Number(data.get("cost-dormitory") || 0);
+
+    try {
+      const response = await fetch("/api/admin/pricing", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          selectionCosts,
+          extendedLawnCost: lawnValue === "" ? null : Number(lawnValue || 0),
+          roomCostPerRoom: roomCost,
+          dormitoryCost,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.error || "Unable to save suggested costs.");
+
+      setDefaultSelectionCosts(selectionCosts);
+      setDefaultRoomCost(roomCost);
+      setDefaultDormitoryCost(dormitoryCost);
+      setDefaultExtendedLawnCost(
+        lawnValue === "" ? null : Number(lawnValue || 0),
+      );
+    } catch (pricingError) {
+      setError(
+        pricingError instanceof Error
+          ? pricingError.message
+          : "Unable to save suggested costs.",
       );
     }
   }
@@ -250,12 +327,20 @@ export default function AdminDashboard({
             Booking enquiries
           </button>
           {role === "admin" && (
-            <button
-              className={activeTab === "team" ? "active" : ""}
-              onClick={() => setActiveTab("team")}
-            >
-              Team members
-            </button>
+            <>
+              <button
+                className={activeTab === "team" ? "active" : ""}
+                onClick={() => setActiveTab("team")}
+              >
+                Team members
+              </button>
+              <button
+                className={activeTab === "pricing" ? "active" : ""}
+                onClick={() => setActiveTab("pricing")}
+              >
+                Suggested pricing
+              </button>
+            </>
           )}
         </div>
 
@@ -415,6 +500,12 @@ export default function AdminDashboard({
                       </button>
                     </div>
                   </div>
+
+                  {booking.roomCount > 0 && (
+                    <p className="room-request-summary">
+                      <strong>Rooms required:</strong> {booking.roomCount} of 8
+                    </p>
+                  )}
                 </article>
               ))}
 
@@ -422,6 +513,97 @@ export default function AdminDashboard({
                 <p className="staff-empty">No booking enquiries yet.</p>
               )}
             </div>
+          </section>
+        ) : activeTab === "pricing" ? (
+          <section>
+            <div className="staff-section-heading">
+              <div>
+                <p className="eyebrow">DASHBOARD SETTINGS</p>
+                <h1>Suggested pricing</h1>
+              </div>
+            </div>
+
+            <form className="staff-pricing-form" onSubmit={saveDefaultPricing}>
+              <div className="staff-pricing-grid">
+                <div>
+                  <label>
+                    Full property
+                    <input
+                      name="cost-full-property"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultSelectionCosts["full-property"] ?? 0}
+                    />
+                  </label>
+                  <label>
+                    Full banquet hall
+                    <input
+                      name="cost-hall"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultSelectionCosts.hall ?? 0}
+                    />
+                  </label>
+                  <label>
+                    Half banquet hall
+                    <input
+                      name="cost-half-hall"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultSelectionCosts["half-hall"] ?? 0}
+                    />
+                  </label>
+                  <label>
+                    The garden lawn
+                    <input
+                      name="cost-lawn"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultSelectionCosts.lawn ?? 0}
+                    />
+                  </label>
+                </div>
+                <div>
+                  <label>
+                    Extended lawn
+                    <input
+                      name="cost-extended-lawn"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultExtendedLawnCost ?? 0}
+                    />
+                  </label>
+                  <label>
+                    Cost per room
+                    <input
+                      name="cost-per-room"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultRoomCost ?? 0}
+                    />
+                  </label>
+                  <label>
+                    Dormitory cost
+                    <input
+                      name="cost-dormitory"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={defaultDormitoryCost ?? 0}
+                    />
+                  </label>
+                </div>
+              </div>
+              <button type="submit" className="staff-save-button">
+                Save suggested costs
+              </button>
+            </form>
           </section>
         ) : (
           <section>

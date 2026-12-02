@@ -38,6 +38,7 @@ export async function GET() {
         eventDate: record.eventDate,
         guests: record.guests,
         selections: record.selections,
+        roomCount: record.roomCount ?? 0,
         extendedLawn: record.extendedLawn,
         notes: record.notes,
         status: record.status,

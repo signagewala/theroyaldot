@@ -7,6 +7,7 @@ const allowedStatuses = new Set(["new", "contacted", "confirmed", "cancelled"]);
 const allowedSelections = new Set([
   "full-property",
   "rooms",
+  "dormitory",
   "hall",
   "half-hall",
   "lawn",

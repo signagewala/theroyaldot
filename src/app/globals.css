@@ -210,6 +210,19 @@ h1, h2, h3, p { margin-top: 0; }
 .staff-user-list article div span { color: #77796f; font-size: 9px; }
 .staff-form-error { margin: 10px 0 18px; color: #9a4d43; font-size: 11px; }
 
+/* Staff pricing form */
+.staff-pricing-form { max-width: 760px; padding: 20px; border: 1px solid #dedbce; background: #fffefa; }
+.staff-pricing-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
+.staff-pricing-grid > div { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.staff-pricing-grid > div:last-child { grid-template-columns: 1fr; align-content: start; }
+.staff-pricing-grid label { display: flex; flex-direction: column; gap: 7px; color: #5e635b; font-size: 9px; font-weight: 700; }
+.staff-pricing-grid input { width: 100%; padding: 10px; border: 1px solid #dcd9cc; background: #fff; }
+
+.room-count-choice { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; color: #4b514a; font-size: 10px; font-weight: 700; }
+.room-count-choice input { max-width: 120px; }
+.room-count-choice small { color: #87877e; font-size: 8px; font-weight: 400; }
+.room-request-summary { margin: 10px 0 0; color: #62685f; font-size: 10px; }
+
 @media (max-width: 900px) {
   .site-header { padding: 0 5%; }
   .main-nav { gap: 20px; }
@@ -231,6 +244,7 @@ h1, h2, h3, p { margin-top: 0; }
   .staff-two-columns { grid-template-columns: 1fr; }
   .staff-selections { border-right: 0; border-bottom: 1px solid #ebe8dc; }
   .staff-team-form > div, .staff-user-list { grid-template-columns: 1fr; }
+  .staff-pricing-grid, .staff-pricing-grid > div { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 650px) {
