@@ -1,0 +1,59 @@
+import { NextResponse } from "next/server";
+import getMongoClientPromise from "@/lib/mongodb";
+import { requireStaffRole } from "@/lib/auth";
+
+export async function GET() {
+  const session = await requireStaffRole(["admin", "frontdesk"]);
+  if (!session) {
+    return NextResponse.json(
+      { error: "Please sign in to continue." },
+      { status: 401 },
+    );
+  }
+
+  if (!process.env.MONGODB_URI) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503 },
+    );
+  }
+
+  try {
+    const client = await getMongoClientPromise();
+    const database = client.db(process.env.MONGODB_DB || "the_royal_dot");
+    const records = await database
+      .collection("booking_requests")
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(250)
+      .toArray();
+
+    return NextResponse.json({
+      role: session.role,
+      bookings: records.map((record) => ({
+        id: record._id.toString(),
+        name: record.name,
+        email: record.email,
+        phone: record.phone,
+        eventDate: record.eventDate,
+        guests: record.guests,
+        selections: record.selections,
+        extendedLawn: record.extendedLawn,
+        notes: record.notes,
+        status: record.status,
+        selectionCosts: record.selectionCosts || {},
+        extendedLawnCost: record.extendedLawnCost ?? null,
+        totalCost: record.totalCost ?? null,
+        internalNotes: record.internalNotes || "",
+        pricingUpdatedAt: record.pricingUpdatedAt,
+        createdAt: record.createdAt,
+      })),
+    });
+  } catch (error) {
+    console.error("Unable to load bookings:", error);
+    return NextResponse.json(
+      { error: "Unable to load booking enquiries." },
+      { status: 500 },
+    );
+  }
+}

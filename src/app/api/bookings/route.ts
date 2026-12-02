@@ -1,0 +1,151 @@
+import { NextResponse } from "next/server";
+import getMongoClientPromise from "@/lib/mongodb";
+
+const allowedSelections = new Set([
+  "full-property",
+  "rooms",
+  "hall",
+  "half-hall",
+  "lawn",
+]);
+
+type BookingRequest = {
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  eventDate?: unknown;
+  guests?: unknown;
+  selections?: unknown;
+  extendedLawn?: unknown;
+  notes?: unknown;
+};
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+export async function POST(request: Request) {
+  let body: BookingRequest;
+
+  try {
+    body = (await request.json()) as BookingRequest;
+  } catch {
+    return NextResponse.json(
+      { error: "Please submit a valid booking request." },
+      { status: 400 },
+    );
+  }
+
+  const {
+    name,
+    email,
+    phone,
+    eventDate,
+    guests,
+    selections,
+    extendedLawn,
+    notes,
+  } = body;
+
+  if (
+    !isString(name) ||
+    !isString(email) ||
+    !isString(phone) ||
+    !isString(eventDate) ||
+    !isString(guests) ||
+    !Array.isArray(selections) ||
+    !selections.every((selection): selection is string => isString(selection))
+  ) {
+    return NextResponse.json(
+      { error: "Please complete all required booking details." },
+      { status: 400 },
+    );
+  }
+
+  const cleanName = name.trim();
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanPhone = phone.trim();
+  const cleanNotes = isString(notes) ? notes.trim() : "";
+  const guestCount = Number(guests);
+  const parsedEventDate = new Date(`${eventDate}T00:00:00.000Z`);
+  const validEventDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(eventDate) &&
+    !Number.isNaN(parsedEventDate.getTime()) &&
+    parsedEventDate.toISOString().slice(0, 10) === eventDate;
+  const validSelections =
+    selections.length > 0 &&
+    selections.every((selection) => allowedSelections.has(selection)) &&
+    new Set(selections).size === selections.length &&
+    (!selections.includes("full-property") || selections.length === 1);
+  const hasLawn =
+    selections.includes("lawn") || selections.includes("full-property");
+
+  if (
+    cleanName.length < 2 ||
+    cleanName.length > 100 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+    cleanEmail.length > 254 ||
+    cleanPhone.length < 7 ||
+    cleanPhone.length > 30 ||
+    !validEventDate ||
+    !Number.isInteger(guestCount) ||
+    guestCount < 1 ||
+    guestCount > 10000 ||
+    !validSelections ||
+    typeof extendedLawn !== "boolean" ||
+    (extendedLawn && !hasLawn) ||
+    cleanNotes.length > 2000
+  ) {
+    return NextResponse.json(
+      {
+        error: "Please check your details and selected spaces, then try again.",
+      },
+      { status: 400 },
+    );
+  }
+
+  try {
+    if (!process.env.MONGODB_URI) {
+      return NextResponse.json(
+        {
+          error:
+            "Booking enquiries are temporarily unavailable. Please try again later.",
+        },
+        { status: 503 },
+      );
+    }
+    const client = await getMongoClientPromise();
+    const database = client.db(process.env.MONGODB_DB || "the_royal_dot");
+    const result = await database.collection("booking_requests").insertOne({
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      eventDate,
+      guests: guestCount,
+      selections,
+      extendedLawn,
+      notes: cleanNotes,
+      status: "new",
+      selectionCosts: {},
+      extendedLawnCost: null,
+      totalCost: null,
+      internalNotes: "",
+      pricingUpdatedAt: null,
+      createdAt: new Date(),
+    });
+
+    return NextResponse.json(
+      { success: true, id: result.insertedId.toString() },
+      { status: 201 },
+    );
+  } catch (error) {
+    console.error("Unable to save booking request:", error);
+    return NextResponse.json(
+      {
+        error:
+          "We couldn't save your enquiry just now. Please try again later.",
+      },
+      { status: 500 },
+    );
+  }
+}
