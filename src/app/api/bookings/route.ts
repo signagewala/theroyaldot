@@ -84,7 +84,9 @@ export async function POST(request: Request) {
     selections.includes("lawn") || selections.includes("full-property");
 
   const selectionList = Array.isArray(selections)
-    ? selections.filter((selection): selection is string => typeof selection === "string")
+    ? selections.filter(
+        (selection): selection is string => typeof selection === "string",
+      )
     : [];
   const parsedRoomCount =
     typeof roomCount === "number" ? roomCount : Number(roomCount);

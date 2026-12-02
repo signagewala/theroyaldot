@@ -68,7 +68,9 @@ export default function AdminDashboard({
     number | null
   >(null);
   const [defaultRoomCost, setDefaultRoomCost] = useState<number | null>(null);
-  const [defaultDormitoryCost, setDefaultDormitoryCost] = useState<number | null>(null);
+  const [defaultDormitoryCost, setDefaultDormitoryCost] = useState<
+    number | null
+  >(null);
   const router = useRouter();
 
   useEffect(() => {
