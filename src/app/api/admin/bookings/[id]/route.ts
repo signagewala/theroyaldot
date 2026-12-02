@@ -13,6 +13,14 @@ const allowedSelections = new Set([
   "lawn",
 ]);
 
+type ExtraCharge = {
+  id: string;
+  label: string;
+  rate: number;
+  quantity: number;
+  amount: number;
+};
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -30,6 +38,14 @@ export async function PATCH(
     internalNotes?: unknown;
     selectionCosts?: unknown;
     extendedLawnCost?: unknown;
+    selections?: unknown;
+    roomCount?: unknown;
+    extendedLawn?: unknown;
+    extraCharges?: unknown;
+    discount?: unknown;
+    advanceAmount?: unknown;
+    paymentMode?: unknown;
+    utrNumber?: unknown;
   };
 
   try {
@@ -142,6 +158,185 @@ export async function PATCH(
     );
   }
 
+  if (body.selections !== undefined) {
+    if (
+      !Array.isArray(body.selections) ||
+      body.selections.length === 0 ||
+      body.selections.some(
+        (selection) =>
+          typeof selection !== "string" || !allowedSelections.has(selection),
+      ) ||
+      new Set(body.selections).size !== body.selections.length ||
+      (body.selections.includes("full-property") &&
+        body.selections.length !== 1)
+    ) {
+      return NextResponse.json(
+        { error: "Invalid requested spaces." },
+        { status: 400 },
+      );
+    }
+
+    update.selections = body.selections;
+
+    if (body.selections.includes("rooms")) {
+      if (
+        typeof body.roomCount !== "number" ||
+        !Number.isInteger(body.roomCount) ||
+        body.roomCount < 1 ||
+        body.roomCount > 8
+      ) {
+        return NextResponse.json(
+          { error: "Room count must be between 1 and 8." },
+          { status: 400 },
+        );
+      }
+      update.roomCount = body.roomCount;
+    } else {
+      update.roomCount = 0;
+    }
+
+    if (typeof body.extendedLawn !== "boolean") {
+      return NextResponse.json(
+        { error: "Invalid extended lawn selection." },
+        { status: 400 },
+      );
+    }
+
+    const hasLawn =
+      body.selections.includes("lawn") ||
+      body.selections.includes("full-property");
+    if (body.extendedLawn && !hasLawn) {
+      return NextResponse.json(
+        { error: "Extended lawn requires a lawn selection." },
+        { status: 400 },
+      );
+    }
+    update.extendedLawn = hasLawn ? body.extendedLawn : false;
+  } else if (body.roomCount !== undefined || body.extendedLawn !== undefined) {
+    return NextResponse.json(
+      {
+        error:
+          "Include all requested spaces when changing accommodation details.",
+      },
+      { status: 400 },
+    );
+  }
+
+  if (body.extraCharges !== undefined) {
+    if (!Array.isArray(body.extraCharges) || body.extraCharges.length > 20) {
+      return NextResponse.json(
+        { error: "Invalid extra charges." },
+        { status: 400 },
+      );
+    }
+
+    const extraCharges: ExtraCharge[] = [];
+    for (const rawCharge of body.extraCharges) {
+      if (typeof rawCharge !== "object" || rawCharge === null) {
+        return NextResponse.json(
+          { error: "Invalid extra charge." },
+          { status: 400 },
+        );
+      }
+
+      const charge = rawCharge as Record<string, unknown>;
+      const label = typeof charge.label === "string" ? charge.label.trim() : "";
+      const rate =
+        typeof charge.rate === "number" ? charge.rate : Number(charge.rate);
+      const quantity =
+        typeof charge.quantity === "number"
+          ? charge.quantity
+          : Number(charge.quantity);
+
+      if (
+        !label ||
+        label.length > 100 ||
+        !Number.isFinite(rate) ||
+        rate < 0 ||
+        rate > 100000000 ||
+        !Number.isFinite(quantity) ||
+        quantity < 0 ||
+        quantity > 100000
+      ) {
+        return NextResponse.json(
+          { error: "Check extra charge names, rates, and quantities." },
+          { status: 400 },
+        );
+      }
+
+      extraCharges.push({
+        id:
+          typeof charge.id === "string" && charge.id
+            ? charge.id
+            : `charge-${extraCharges.length + 1}`,
+        label,
+        rate,
+        quantity,
+        amount: rate * quantity,
+      });
+    }
+
+    const discount =
+      typeof body.discount === "number"
+        ? body.discount
+        : Number(body.discount ?? 0);
+    const advanceAmount =
+      typeof body.advanceAmount === "number"
+        ? body.advanceAmount
+        : Number(body.advanceAmount ?? 0);
+
+    if (!Number.isFinite(discount) || discount < 0 || discount > 100000000) {
+      return NextResponse.json(
+        { error: "Invalid discount amount." },
+        { status: 400 },
+      );
+    }
+    if (
+      !Number.isFinite(advanceAmount) ||
+      advanceAmount < 0 ||
+      advanceAmount > 100000000
+    ) {
+      return NextResponse.json(
+        { error: "Invalid advance amount." },
+        { status: 400 },
+      );
+    }
+
+    if (
+      body.paymentMode !== undefined &&
+      body.paymentMode !== "cash" &&
+      body.paymentMode !== "online"
+    ) {
+      return NextResponse.json(
+        { error: "Payment mode must be Cash or Online." },
+        { status: 400 },
+      );
+    }
+
+    const utrNumber =
+      typeof body.utrNumber === "string" ? body.utrNumber.trim() : "";
+    if (utrNumber.length > 100) {
+      return NextResponse.json(
+        { error: "UTR number is too long." },
+        { status: 400 },
+      );
+    }
+
+    update.extraCharges = extraCharges;
+    update.discount = discount;
+    update.advanceAmount = advanceAmount;
+    update.paymentMode =
+      body.paymentMode === "cash" || body.paymentMode === "online"
+        ? body.paymentMode
+        : null;
+    update.utrNumber = body.paymentMode === "online" ? utrNumber : "";
+
+    update.extraChargeTotal = extraCharges.reduce(
+      (sum, charge) => sum + charge.amount,
+      0,
+    );
+  }
+
   if (Object.keys(update).length === 0) {
     return NextResponse.json(
       { error: "No valid changes supplied." },
@@ -152,6 +347,113 @@ export async function PATCH(
   try {
     const client = await getMongoClientPromise();
     const database = client.db(process.env.MONGODB_DB || "the_royal_dot");
+
+    if (body.selections !== undefined) {
+      const selections = body.selections as string[];
+      const roomCount = selections.includes("rooms")
+        ? (update.roomCount as number)
+        : 0;
+      const pricing = await database
+        .collection("pricing_settings")
+        .findOne({ key: "booking_defaults" });
+
+      const configuredCosts =
+        pricing?.selectionCosts && typeof pricing.selectionCosts === "object"
+          ? (pricing.selectionCosts as Record<string, unknown>)
+          : {};
+      const recalculatedCosts: Record<string, number> = {};
+
+      for (const selection of selections) {
+        const configuredCost = configuredCosts[selection];
+        recalculatedCosts[selection] =
+          typeof configuredCost === "number" && Number.isFinite(configuredCost)
+            ? configuredCost
+            : 0;
+      }
+
+      if (selections.includes("rooms")) {
+        const costPerRoom =
+          typeof pricing?.roomCostPerRoom === "number" &&
+          Number.isFinite(pricing.roomCostPerRoom)
+            ? pricing.roomCostPerRoom
+            : 0;
+        recalculatedCosts.rooms = costPerRoom * roomCount;
+      }
+
+      if (selections.includes("dormitory")) {
+        recalculatedCosts.dormitory =
+          typeof pricing?.dormitoryCost === "number" &&
+          Number.isFinite(pricing.dormitoryCost)
+            ? pricing.dormitoryCost
+            : 0;
+      }
+
+      const configuredExtendedLawnCost =
+        typeof pricing?.extendedLawnCost === "number" &&
+        Number.isFinite(pricing.extendedLawnCost)
+          ? pricing.extendedLawnCost
+          : null;
+
+      update.selectionCosts = recalculatedCosts;
+      update.extendedLawnCost =
+        update.extendedLawn === true ? configuredExtendedLawnCost : null;
+      const recalculatedLawnCost =
+        typeof update.extendedLawnCost === "number"
+          ? update.extendedLawnCost
+          : 0;
+      update.totalCost =
+        Object.values(recalculatedCosts).reduce((sum, cost) => sum + cost, 0) +
+        recalculatedLawnCost;
+      update.pricingUpdatedAt = new Date();
+    }
+
+    const existing = await database
+      .collection("booking_requests")
+      .findOne({ _id: new ObjectId(id) });
+
+    if (!existing) {
+      return NextResponse.json(
+        { error: "Booking not found." },
+        { status: 404 },
+      );
+    }
+
+    const effectiveExtraCharges =
+      update.extraCharges !== undefined
+        ? (update.extraCharges as ExtraCharge[])
+        : (existing.extraCharges as ExtraCharge[] | undefined) || [];
+    const effectiveDiscount =
+      update.discount !== undefined
+        ? (update.discount as number)
+        : typeof existing.discount === "number"
+          ? existing.discount
+          : 0;
+    const effectiveAdvance =
+      update.advanceAmount !== undefined
+        ? (update.advanceAmount as number)
+        : typeof existing.advanceAmount === "number"
+          ? existing.advanceAmount
+          : 0;
+    const effectiveBaseCost =
+      update.totalCost !== undefined
+        ? (update.totalCost as number)
+        : typeof existing.totalCost === "number"
+          ? existing.totalCost
+          : 0;
+
+    const extraChargeTotal = effectiveExtraCharges.reduce(
+      (sum, charge) => sum + charge.amount,
+      0,
+    );
+    const finalAmount = Math.max(
+      0,
+      effectiveBaseCost + extraChargeTotal - effectiveDiscount,
+    );
+
+    update.extraChargeTotal = extraChargeTotal;
+    update.finalAmount = finalAmount;
+    update.balanceAmount = Math.max(0, finalAmount - effectiveAdvance);
+
     const result = await database
       .collection("booking_requests")
       .updateOne({ _id: new ObjectId(id) }, { $set: update });

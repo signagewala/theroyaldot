@@ -20,6 +20,76 @@ const statusLabels: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
+const editableSpaces = [
+  { id: "full-property", title: "The complete property" },
+  { id: "rooms", title: "Guest rooms" },
+  { id: "dormitory", title: "Dormitory" },
+  { id: "hall", title: "Full banquet hall" },
+  { id: "half-hall", title: "Half banquet hall" },
+  { id: "lawn", title: "The garden lawn" },
+];
+
+const defaultExtraCharges = [
+  {
+    id: "waiters",
+    label: "Waiters",
+    rate: 500,
+    quantity: 10,
+    editableLabel: false,
+  },
+  {
+    id: "cleaner",
+    label: "Cleaner",
+    rate: 500,
+    quantity: 10,
+    editableLabel: false,
+  },
+  {
+    id: "stage",
+    label: "Stage",
+    rate: 5000,
+    quantity: 1,
+    editableLabel: false,
+  },
+  { id: "dj", label: "DJ", rate: 10000, quantity: 1, editableLabel: false },
+  {
+    id: "lights",
+    label: "Lights",
+    rate: 8000,
+    quantity: 1,
+    editableLabel: false,
+  },
+  {
+    id: "bistar",
+    label: "Bistar",
+    rate: 100,
+    quantity: 10,
+    editableLabel: false,
+  },
+  {
+    id: "diesel",
+    label: "Diesel",
+    rate: 100,
+    quantity: 100,
+    editableLabel: false,
+  },
+  {
+    id: "counters",
+    label: "Counters",
+    rate: 500,
+    quantity: 35,
+    editableLabel: false,
+  },
+  {
+    id: "catering",
+    label: "Catering",
+    rate: 1000,
+    quantity: 100,
+    editableLabel: false,
+  },
+  { id: "others", label: "Others", rate: 0, quantity: 1, editableLabel: true },
+];
+
 type Booking = {
   id: string;
   name: string;
@@ -37,6 +107,14 @@ type Booking = {
   internalNotes: string;
   createdAt: string;
   roomCount: number;
+  extraCharges: ExtraCharge[];
+  extraChargeTotal: number;
+  discount: number;
+  advanceAmount: number;
+  paymentMode: "cash" | "online" | null;
+  utrNumber: string;
+  finalAmount: number;
+  balanceAmount: number;
 };
 
 type StaffUser = {
@@ -45,6 +123,14 @@ type StaffUser = {
   email: string;
   role: "admin" | "frontdesk";
   active: boolean;
+};
+
+type ExtraCharge = {
+  id: string;
+  label: string;
+  rate: number;
+  quantity: number;
+  amount: number;
 };
 
 export default function AdminDashboard({
@@ -300,6 +386,113 @@ export default function AdminDashboard({
     router.push("/admin/login");
   }
 
+  async function saveFinancialDetails(booking: Booking) {
+    const extraCharges = defaultExtraCharges.map((defaultCharge) => {
+      const savedCharge = booking.extraCharges?.find(
+        (charge) => charge.id === defaultCharge.id,
+      );
+      const labelInput = document.querySelector<HTMLInputElement>(
+        `[data-charge-label="${booking.id}:${defaultCharge.id}"]`,
+      );
+      const rateInput = document.querySelector<HTMLInputElement>(
+        `[data-charge-rate="${booking.id}:${defaultCharge.id}"]`,
+      );
+      const quantityInput = document.querySelector<HTMLInputElement>(
+        `[data-charge-quantity="${booking.id}:${defaultCharge.id}"]`,
+      );
+
+      return {
+        id: defaultCharge.id,
+        label: defaultCharge.editableLabel
+          ? labelInput?.value.trim() || "Others"
+          : savedCharge?.label || defaultCharge.label,
+        rate: Number(
+          rateInput?.value ?? savedCharge?.rate ?? defaultCharge.rate,
+        ),
+        quantity: Number(
+          quantityInput?.value ??
+            savedCharge?.quantity ??
+            defaultCharge.quantity,
+        ),
+        amount: 0,
+      };
+    });
+
+    const discountInput = document.querySelector<HTMLInputElement>(
+      `[data-discount="${booking.id}"]`,
+    );
+    const advanceInput = document.querySelector<HTMLInputElement>(
+      `[data-advance="${booking.id}"]`,
+    );
+    const paymentInput = document.querySelector<HTMLSelectElement>(
+      `[data-payment-mode="${booking.id}"]`,
+    );
+    const utrInput = document.querySelector<HTMLInputElement>(
+      `[data-utr="${booking.id}"]`,
+    );
+
+    try {
+      await updateBooking(booking.id, {
+        extraCharges,
+        discount: Number(discountInput?.value || 0),
+        advanceAmount: Number(advanceInput?.value || 0),
+        paymentMode: paymentInput?.value || null,
+        utrNumber: utrInput?.value || "",
+      });
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to save charges and payment.",
+      );
+    }
+  }
+
+  async function saveRequestedSpaces(booking: Booking) {
+    const selections: string[] = [];
+
+    for (const selection of [
+      "full-property",
+      "rooms",
+      "dormitory",
+      "hall",
+      "half-hall",
+      "lawn",
+    ]) {
+      const checkbox = document.querySelector<HTMLInputElement>(
+        `[data-space="${booking.id}:${selection}"]`,
+      );
+      if (checkbox?.checked) selections.push(selection);
+    }
+
+    if (selections.includes("full-property")) {
+      selections.splice(0, selections.length, "full-property");
+    }
+
+    const roomInput = document.querySelector<HTMLInputElement>(
+      `[data-room-count="${booking.id}"]`,
+    );
+    const lawnInput = document.querySelector<HTMLInputElement>(
+      `[data-extended-lawn="${booking.id}"]`,
+    );
+
+    try {
+      await updateBooking(booking.id, {
+        selections,
+        roomCount: selections.includes("rooms")
+          ? Math.max(1, Math.min(8, Number(roomInput?.value || 1)))
+          : 0,
+        extendedLawn: Boolean(lawnInput?.checked),
+      });
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to update requested spaces.",
+      );
+    }
+  }
+
   if (loading)
     return <main className="staff-loading">Loading staff portal…</main>;
 
@@ -406,6 +599,47 @@ export default function AdminDashboard({
                   <div className="staff-two-columns">
                     <div className="staff-selections">
                       <h3>Requested spaces</h3>
+                      <div className="editable-space-list">
+                        {editableSpaces.map((space) => (
+                          <label key={space.id}>
+                            <input
+                              type="checkbox"
+                              defaultChecked={booking.selections.includes(
+                                space.id,
+                              )}
+                              data-space={`${booking.id}:${space.id}`}
+                            />
+                            <span>{space.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {booking.selections.includes("rooms") && (
+                        <label className="editable-room-count">
+                          Number of rooms
+                          <input
+                            type="number"
+                            min="1"
+                            max="8"
+                            defaultValue={booking.roomCount || 1}
+                            data-room-count={booking.id}
+                          />
+                        </label>
+                      )}
+                      <label className="editable-room-count">
+                        <input
+                          type="checkbox"
+                          defaultChecked={booking.extendedLawn}
+                          data-extended-lawn={booking.id}
+                        />
+                        Extended lawn
+                      </label>
+                      <button
+                        type="button"
+                        className="staff-save-button"
+                        onClick={() => saveRequestedSpaces(booking)}
+                      >
+                        Save requested spaces
+                      </button>
                       {booking.selections.map((selection) => (
                         <div className="staff-cost-row" key={selection}>
                           <span>{selectionTitles[selection] || selection}</span>
@@ -503,11 +737,161 @@ export default function AdminDashboard({
                     </div>
                   </div>
 
-                  {booking.roomCount > 0 && (
-                    <p className="room-request-summary">
-                      <strong>Rooms required:</strong> {booking.roomCount} of 8
-                    </p>
-                  )}
+                  <section className="staff-financial-section">
+                    <h3>Charges & payment</h3>
+                    <div className="extra-charge-grid">
+                      {defaultExtraCharges.map((defaultCharge) => {
+                        const savedCharge = booking.extraCharges?.find(
+                          (charge) => charge.id === defaultCharge.id,
+                        );
+                        return (
+                          <div
+                            className="extra-charge-row"
+                            key={defaultCharge.id}
+                          >
+                            {defaultCharge.editableLabel ? (
+                              <input
+                                aria-label="Other charge name"
+                                defaultValue={savedCharge?.label || "Others"}
+                                data-charge-label={`${booking.id}:${defaultCharge.id}`}
+                              />
+                            ) : (
+                              <strong>
+                                {savedCharge?.label || defaultCharge.label}
+                              </strong>
+                            )}
+                            <label>
+                              Rate
+                              <input
+                                type="number"
+                                min="0"
+                                defaultValue={
+                                  savedCharge?.rate ?? defaultCharge.rate
+                                }
+                                data-charge-rate={`${booking.id}:${defaultCharge.id}`}
+                              />
+                            </label>
+                            <label>
+                              Qty
+                              <input
+                                type="number"
+                                min="0"
+                                defaultValue={
+                                  savedCharge?.quantity ??
+                                  defaultCharge.quantity
+                                }
+                                data-charge-quantity={`${booking.id}:${defaultCharge.id}`}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="financial-summary-grid">
+                      <label>
+                        Discount (₹)
+                        <input
+                          type="number"
+                          min="0"
+                          defaultValue={booking.discount ?? 0}
+                          data-discount={booking.id}
+                        />
+                      </label>
+                      <label>
+                        Advance received (₹)
+                        <input
+                          type="number"
+                          min="0"
+                          defaultValue={booking.advanceAmount ?? 0}
+                          data-advance={booking.id}
+                        />
+                      </label>
+                      <label>
+                        Payment mode
+                        <select
+                          defaultValue={booking.paymentMode || "cash"}
+                          data-payment-mode={booking.id}
+                        >
+                          <option value="cash">Cash</option>
+                          <option value="online">Online</option>
+                        </select>
+                      </label>
+                      <label>
+                        UTR number
+                        <input
+                          defaultValue={booking.utrNumber || ""}
+                          data-utr={booking.id}
+                          placeholder="Required for online"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="financial-totals">
+                      <div>
+                        <span>Suggested base cost</span>
+                        <strong>
+                          ₹
+                          {Number(booking.totalCost || 0).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Other charges</span>
+                        <strong>
+                          ₹
+                          {Number(booking.extraChargeTotal || 0).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Discount</span>
+                        <strong>
+                          − ₹
+                          {Number(booking.discount || 0).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Final amount</span>
+                        <strong>
+                          ₹
+                          {Number(booking.finalAmount || 0).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Advance received</span>
+                        <strong>
+                          ₹
+                          {Number(booking.advanceAmount || 0).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Balance</span>
+                        <strong>
+                          ₹
+                          {Number(booking.balanceAmount || 0).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="staff-save-button"
+                      onClick={() => saveFinancialDetails(booking)}
+                    >
+                      Save charges & payment
+                    </button>
+                  </section>
                 </article>
               ))}
 
