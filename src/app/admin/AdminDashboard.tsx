@@ -578,6 +578,27 @@ export default function AdminDashboard({
     }));
   }
 
+  function addCustomCharge(booking: Booking) {
+    const uniqueId =
+      typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    setChargesByBooking((current) => ({
+      ...current,
+      [booking.id]: [
+        ...(current[booking.id] || []),
+        {
+          id: `custom-${uniqueId}`,
+          label: "",
+          rate: 0,
+          quantity: 1,
+          amount: 0,
+        },
+      ],
+    }));
+  }
+
   function updateCharge(
     bookingId: string,
     chargeId: string,
@@ -985,6 +1006,13 @@ export default function AdminDashboard({
                       >
                         Add
                       </button>
+                      <button
+                        type="button"
+                        className="staff-save-button"
+                        onClick={() => addCustomCharge(booking)}
+                      >
+                        Add custom charge
+                      </button>
                     </div>
                     <div className="flex justify-between gap-2 w-full border-t pt-2 ">
                       <div className="w-7/12 text-left pl-5">
@@ -1005,7 +1033,8 @@ export default function AdminDashboard({
                       {(chargesByBooking[booking.id] || []).map((charge) => {
                         const isOther =
                           charge.id.startsWith("others-") ||
-                          charge.id === "others";
+                          charge.id === "others" ||
+                          charge.id.startsWith("custom-");
 
                         return (
                           <div
