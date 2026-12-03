@@ -11,7 +11,7 @@ const bookingOptions = [
   {
     id: "rooms",
     title: "Guest rooms",
-    detail: "Choose from 1–8 rooms",
+    detail: "Choose from 1–7 rooms",
   },
   {
     id: "dormitory",
@@ -417,7 +417,7 @@ export default function Home() {
                 required
               />
             </label>
-            <label>
+            {/* <label>
               Event start time
               <input
                 name="startTime"
@@ -428,7 +428,7 @@ export default function Home() {
               />
             </label>
           </div>
-          <div className="field-row">
+          <div className="field-row"> */}
             <label>
               Event end date
               <input
@@ -440,7 +440,7 @@ export default function Home() {
                 required
               />
             </label>
-            <label>
+            {/* <label>
               Event end time
               <input
                 name="endTime"
@@ -449,7 +449,7 @@ export default function Home() {
                 onChange={(event) => setEndTime(event.target.value)}
                 required
               />
-            </label>
+            </label> */}
           </div>
           <label>
             Approximate number of guests
@@ -464,6 +464,23 @@ export default function Home() {
           </label>
           <fieldset className="booking-choices">
             <legend>Which spaces are you interested in?</legend>
+            {/* {selected.includes("rooms") && (
+              <label className="room-count-choice">
+                Number of rooms required
+                <input
+                  type="number"
+                  min="1"
+                  max="8"
+                  value={roomCount}
+                  onChange={(event) => {
+                    const count = Number(event.target.value);
+                    setRoomCount(Math.max(1, Math.min(7, count || 1)));
+                  }}
+                  required
+                />
+                <small>Choose between 1 and 7 rooms.</small>
+              </label>
+            )} */}
             <div className="choices-grid">
               {bookingOptions.map((option) => (
                 <label
@@ -484,10 +501,32 @@ export default function Home() {
                   <span className="choice-check" aria-hidden="true">
                     {selected.includes(option.id) ? "✓" : ""}
                   </span>
-                  <span>
-                    <strong>{option.title}</strong>
-                    <small>{option.detail}</small>
-                  </span>
+
+                  {selected.includes("rooms") && option.id === "rooms" ? (
+                    <div className="flex justify-between items-center gap-2 w-full">
+                      {/* {roomCount} */}
+                      <input
+                        autoFocus
+                        className="room-count-input"
+                        type="number"
+                        min="1"
+                        max="7"
+                        value={roomCount}
+                        onChange={(event) => {
+                          const count = Number(event.target.value);
+                          setRoomCount(Math.max(1, Math.min(7, count || 1)));
+                        }}
+                        required
+                      />
+                      {roomCount} Rooms Selected{" "}
+                      <span className="text-xs">use Up/Down arrows</span>
+                    </div>
+                  ) : (
+                    <span>
+                      <strong>{option.title}</strong>
+                      <small>{option.detail}</small>
+                    </span>
+                  )}
                 </label>
               ))}
             </div>
@@ -504,23 +543,7 @@ export default function Home() {
               <small>Available as an add-on with a lawn booking.</small>
             </span>
           </label>
-          {selected.includes("rooms") && (
-            <label className="room-count-choice">
-              Number of rooms required
-              <input
-                type="number"
-                min="1"
-                max="8"
-                value={roomCount}
-                onChange={(event) => {
-                  const count = Number(event.target.value);
-                  setRoomCount(Math.max(1, Math.min(8, count || 1)));
-                }}
-                required
-              />
-              <small>Choose between 1 and 8 rooms.</small>
-            </label>
-          )}
+
           <label>
             Anything else we should know?
             <textarea
