@@ -58,9 +58,7 @@ export default function Home() {
   const [roomCount, setRoomCount] = useState(1);
   const [extendedLawn, setExtendedLawn] = useState(false);
   const [startDate, setStartDate] = useState("");
-  const [startTime, setStartTime] = useState("12:00");
   const [endDate, setEndDate] = useState("");
-  const [endTime, setEndTime] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -86,13 +84,11 @@ export default function Home() {
     setStartDate(value);
     if (!endDate || endDate < value) {
       setEndDate(value);
-      setEndTime("23:59");
     }
   }
 
   function applyEndDate(value: string) {
     setEndDate(value);
-    setEndTime(!startDate || value === startDate ? "23:59" : "10:00");
   }
 
   async function submitBooking(event: FormEvent<HTMLFormElement>) {
@@ -101,6 +97,11 @@ export default function Home() {
     setSubmitting(true);
     setMessage("");
     const formData = new FormData(form);
+
+    const startDateValue = String(formData.get("startDate") || "");
+    const endDateValue = String(formData.get("endDate") || "");
+    const startTimeValue = "12:00";
+    const endTimeValue = endDateValue === startDateValue ? "23:59" : "10:00";
 
     try {
       const response = await fetch("/api/bookings", {
@@ -112,9 +113,9 @@ export default function Home() {
           phone: formData.get("phone"),
           eventDate: formData.get("eventDate"),
           startDate: formData.get("startDate"),
-          startTime: formData.get("startTime"),
+          startTime: startTimeValue,
           endDate: formData.get("endDate"),
-          endTime: formData.get("endTime"),
+          endTime: endTimeValue,
           guests: formData.get("guests"),
           selections: selected,
           roomCount: selected.includes("rooms") ? roomCount : 0,
@@ -135,9 +136,7 @@ export default function Home() {
       setRoomCount(1);
       setExtendedLawn(false);
       setStartDate("");
-      setStartTime("12:00");
       setEndDate("");
-      setEndTime("");
     } catch (error) {
       setMessage(
         error instanceof Error
@@ -417,18 +416,8 @@ export default function Home() {
                 required
               />
             </label>
-            {/* <label>
-              Event start time
-              <input
-                name="startTime"
-                type="time"
-                value={startTime}
-                onChange={(event) => setStartTime(event.target.value)}
-                required
-              />
-            </label>
           </div>
-          <div className="field-row"> */}
+          <div className="field-row">
             <label>
               Event end date
               <input
@@ -440,16 +429,6 @@ export default function Home() {
                 required
               />
             </label>
-            {/* <label>
-              Event end time
-              <input
-                name="endTime"
-                type="time"
-                value={endTime}
-                onChange={(event) => setEndTime(event.target.value)}
-                required
-              />
-            </label> */}
           </div>
           <label>
             Approximate number of guests

@@ -336,6 +336,69 @@ h1, h2, h3, p { margin-top: 0; }
   .footer-bottom { margin-top: 27px; font-size: 8px; }
 }
 
+@media (max-width: 480px) {
+  .site-header { height: 68px; }
+  .brand-name small { display: none; }
+  .header-cta { min-height: 42px; display: inline-flex; align-items: center; }
+
+  .hero { min-height: 560px; }
+  .hero-content { padding: 120px 6% 72px; }
+  .hero h1 { font-size: clamp(54px, 17vw, 68px); }
+  .hero-intro { max-width: 290px; line-height: 1.65; }
+
+  .intro-section,
+  .spaces-section,
+  .amenities,
+  .details-copy { padding-left: 6%; padding-right: 6%; }
+  .intro-copy h2,
+  .section-heading h2,
+  .details-copy h2,
+  .booking-intro h2 { font-size: clamp(38px, 12vw, 46px); }
+  .space-photo { height: 250px; }
+
+  .booking-section { padding: 52px 12px; }
+  .booking-intro { padding: 0 8px; }
+  .booking-intro h2 { margin-bottom: 14px; }
+  .address-block { margin-top: 24px; }
+  .booking-form {
+    width: 100%;
+    padding: 22px 16px;
+    border-left: 0;
+    border-right: 0;
+  }
+  .booking-form > h3 { font-size: 23px; }
+  .form-note { line-height: 1.5; }
+  .booking-form > label,
+  .field-row > label,
+  .booking-choices legend { font-size: 12px; }
+  .booking-form input:not([type="checkbox"]),
+  .booking-form textarea,
+  .room-count-input {
+    min-height: 48px;
+    padding: 12px;
+    font-size: 16px;
+  }
+  .field-row { gap: 0; }
+  .field-row > label { margin-bottom: 14px; }
+  .choices-grid { gap: 8px; }
+  .choice-card { min-height: 64px; align-items: center; padding: 12px; }
+  .choice-card strong { font-size: 12px; }
+  .choice-card small { font-size: 10px; }
+  .choice-check { width: 18px; height: 18px; flex-basis: 18px; line-height: 16px; }
+  .addon-choice { min-height: 58px; align-items: center !important; }
+  .addon-choice strong { font-size: 12px; }
+  .addon-choice small { font-size: 10px; }
+  .button-dark { min-height: 50px; font-size: 12px; }
+}
+
+@media (max-width: 650px) {
+  .booking-form input[type="date"],
+  .booking-form input[type="time"] {
+    min-height: 48px;
+    font-size: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; }
