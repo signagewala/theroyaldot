@@ -650,9 +650,11 @@ export default function AdminDashboard({
                     <div>
                       <span>Event schedule</span>
                       <strong>
-                        {booking.startDate || booking.eventDate} · {booking.startTime || "12:00"}
+                        {booking.startDate || booking.eventDate} ·{" "}
+                        {booking.startTime || "12:00"}
                         <br />
-                        to {booking.endDate || booking.eventDate} · {booking.endTime || "23:59"}
+                        to {booking.endDate || booking.eventDate} ·{" "}
+                        {booking.endTime || "23:59"}
                       </strong>
                     </div>
                     <div>
