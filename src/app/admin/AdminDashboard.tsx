@@ -157,6 +157,12 @@ export default function AdminDashboard({
   const [defaultDormitoryCost, setDefaultDormitoryCost] = useState<
     number | null
   >(null);
+  const [chargesByBooking, setChargesByBooking] = useState<
+    Record<string, ExtraCharge[]>
+  >({});
+  const [selectedCharge, setSelectedCharge] = useState<Record<string, string>>(
+    {},
+  );
   const router = useRouter();
 
   useEffect(() => {
@@ -180,7 +186,20 @@ export default function AdminDashboard({
         if (!responses[0].ok)
           throw new Error(bookingResult.error || "Unable to load bookings.");
 
-        if (!cancelled) setBookings(bookingResult.bookings);
+        if (!cancelled) {
+          setBookings(bookingResult.bookings);
+          setChargesByBooking((current) => {
+            const next = { ...current };
+            for (const booking of bookingResult.bookings as Booking[]) {
+              if (!next[booking.id]) {
+                next[booking.id] = booking.extraCharges?.length
+                  ? booking.extraCharges
+                  : [];
+              }
+            }
+            return next;
+          });
+        }
 
         if (role === "admin" && responses[1]) {
           const userResult = await responses[1].json();
@@ -370,6 +389,15 @@ export default function AdminDashboard({
     if (!response.ok)
       throw new Error(result.error || "Unable to load bookings.");
     setBookings(result.bookings);
+    setChargesByBooking((current) => {
+      const next = { ...current };
+      for (const booking of result.bookings as Booking[]) {
+        next[booking.id] = booking.extraCharges?.length
+          ? booking.extraCharges
+          : [];
+      }
+      return next;
+    });
   }
 
   async function loadUsers() {
@@ -387,36 +415,10 @@ export default function AdminDashboard({
   }
 
   async function saveFinancialDetails(booking: Booking) {
-    const extraCharges = defaultExtraCharges.map((defaultCharge) => {
-      const savedCharge = booking.extraCharges?.find(
-        (charge) => charge.id === defaultCharge.id,
-      );
-      const labelInput = document.querySelector<HTMLInputElement>(
-        `[data-charge-label="${booking.id}:${defaultCharge.id}"]`,
-      );
-      const rateInput = document.querySelector<HTMLInputElement>(
-        `[data-charge-rate="${booking.id}:${defaultCharge.id}"]`,
-      );
-      const quantityInput = document.querySelector<HTMLInputElement>(
-        `[data-charge-quantity="${booking.id}:${defaultCharge.id}"]`,
-      );
-
-      return {
-        id: defaultCharge.id,
-        label: defaultCharge.editableLabel
-          ? labelInput?.value.trim() || "Others"
-          : savedCharge?.label || defaultCharge.label,
-        rate: Number(
-          rateInput?.value ?? savedCharge?.rate ?? defaultCharge.rate,
-        ),
-        quantity: Number(
-          quantityInput?.value ??
-            savedCharge?.quantity ??
-            defaultCharge.quantity,
-        ),
-        amount: 0,
-      };
-    });
+    const extraCharges = (chargesByBooking[booking.id] || []).map((charge) => ({
+      ...charge,
+      amount: charge.rate * charge.quantity,
+    }));
 
     const discountInput = document.querySelector<HTMLInputElement>(
       `[data-discount="${booking.id}"]`,
@@ -491,6 +493,59 @@ export default function AdminDashboard({
           : "Unable to update requested spaces.",
       );
     }
+  }
+
+  function addCharge(booking: Booking) {
+    const type = selectedCharge[booking.id];
+    if (!type) return;
+
+    const option = defaultExtraCharges.find((item) => item.id === type);
+    if (!option) return;
+
+    const uniqueId =
+      typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const charge: ExtraCharge = {
+      id: `${option.id}-${uniqueId}`,
+      label: option.label,
+      rate: option.rate,
+      quantity: option.quantity,
+      amount: option.rate * option.quantity,
+    };
+
+    setChargesByBooking((current) => ({
+      ...current,
+      [booking.id]: [...(current[booking.id] || []), charge],
+    }));
+  }
+
+  function updateCharge(
+    bookingId: string,
+    chargeId: string,
+    field: "label" | "rate" | "quantity",
+    value: string,
+  ) {
+    setChargesByBooking((current) => ({
+      ...current,
+      [bookingId]: (current[bookingId] || []).map((charge) => {
+        if (charge.id !== chargeId) return charge;
+        if (field === "label") return { ...charge, label: value };
+        const numberValue = Math.max(0, Number(value || 0));
+        const updated = { ...charge, [field]: numberValue };
+        return { ...updated, amount: updated.rate * updated.quantity };
+      }),
+    }));
+  }
+
+  function removeCharge(bookingId: string, chargeId: string) {
+    setChargesByBooking((current) => ({
+      ...current,
+      [bookingId]: (current[bookingId] || []).filter(
+        (charge) => charge.id !== chargeId,
+      ),
+    }));
   }
 
   if (loading)
@@ -738,51 +793,148 @@ export default function AdminDashboard({
                   </div>
 
                   <section className="staff-financial-section">
-                    <h3>Charges & payment</h3>
+                    <h3>Other Charges</h3>
+                    <div className="charge-add-controls">
+                      <select
+                        value={selectedCharge[booking.id] || ""}
+                        onChange={(event) =>
+                          setSelectedCharge((current) => ({
+                            ...current,
+                            [booking.id]: event.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">Add a charge…</option>
+                        {defaultExtraCharges.map((charge) => (
+                          <option key={charge.id} value={charge.id}>
+                            {charge.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="staff-save-button"
+                        onClick={() => addCharge(booking)}
+                      >
+                        Add
+                      </button>
+                    </div>
+                    <div className="flex justify-between gap-2 w-full border-t pt-2 ">
+                      <div className="w-7/12 text-left pl-5">
+                        <strong>Item</strong>
+                      </div>
+                      <div className="w-2/12 text-right pr-5">
+                        <strong>Rate</strong>
+                      </div>
+                      <div className="w-1/12 text-right pr-5">
+                        <strong>Qty</strong>
+                      </div>
+                      <div className="w-2/12 text-right pr-5">
+                        <strong>Amount</strong>
+                      </div>
+                    </div>
+
                     <div className="extra-charge-grid">
-                      {defaultExtraCharges.map((defaultCharge) => {
-                        const savedCharge = booking.extraCharges?.find(
-                          (charge) => charge.id === defaultCharge.id,
-                        );
+                      {(chargesByBooking[booking.id] || []).map((charge) => {
+                        const isOther =
+                          charge.id.startsWith("others-") ||
+                          charge.id === "others";
+
                         return (
                           <div
-                            className="extra-charge-row"
-                            key={defaultCharge.id}
+                            className="bg-white border border-gray-300 p-2 rounded flex grow items-center gap-2 w-full"
+                            key={charge.id}
                           >
-                            {defaultCharge.editableLabel ? (
-                              <input
-                                aria-label="Other charge name"
-                                defaultValue={savedCharge?.label || "Others"}
-                                data-charge-label={`${booking.id}:${defaultCharge.id}`}
-                              />
+                            {isOther ? (
+                              <div className="w-6/12 flex items-center ">
+                                <div className="w-1/12">
+                                  <button
+                                    type="button"
+                                    className="charge-remove mr-2"
+                                    aria-label={`Remove ${charge.label}`}
+                                    onClick={() =>
+                                      removeCharge(booking.id, charge.id)
+                                    }
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                                <div className="w-11/12">
+                                  <input
+                                    className="border border-gray-300 p-2 rounded"
+                                    aria-label="Other charge item"
+                                    placeholder="Item name"
+                                    value={
+                                      charge.label === "Others"
+                                        ? ""
+                                        : charge.label
+                                    }
+                                    onChange={(event) =>
+                                      updateCharge(
+                                        booking.id,
+                                        charge.id,
+                                        "label",
+                                        event.target.value,
+                                      )
+                                    }
+                                  />
+                                </div>
+                              </div>
                             ) : (
-                              <strong>
-                                {savedCharge?.label || defaultCharge.label}
-                              </strong>
+                              <div className="w-6/12 strong">
+                                <button
+                                  type="button"
+                                  className="charge-remove mr-2"
+                                  aria-label={`Remove ${charge.label}`}
+                                  onClick={() =>
+                                    removeCharge(booking.id, charge.id)
+                                  }
+                                >
+                                  ×
+                                </button>
+                                <strong>{charge.label}</strong>
+                              </div>
                             )}
-                            <label>
-                              Rate
+                            <div className="w-2/12 ">
                               <input
+                                className="w-full text-right border border-gray-300 p-2 rounded"
                                 type="number"
                                 min="0"
-                                defaultValue={
-                                  savedCharge?.rate ?? defaultCharge.rate
+                                value={charge.rate}
+                                onChange={(event) =>
+                                  updateCharge(
+                                    booking.id,
+                                    charge.id,
+                                    "rate",
+                                    event.target.value,
+                                  )
                                 }
-                                data-charge-rate={`${booking.id}:${defaultCharge.id}`}
                               />
-                            </label>
-                            <label>
-                              Qty
+                            </div>
+                            <div className="w-1/12 ">
                               <input
+                                className="w-full text-right border border-gray-300 p-2 rounded"
                                 type="number"
                                 min="0"
-                                defaultValue={
-                                  savedCharge?.quantity ??
-                                  defaultCharge.quantity
+                                value={charge.quantity}
+                                onChange={(event) =>
+                                  updateCharge(
+                                    booking.id,
+                                    charge.id,
+                                    "quantity",
+                                    event.target.value,
+                                  )
                                 }
-                                data-charge-quantity={`${booking.id}:${defaultCharge.id}`}
                               />
-                            </label>
+                            </div>
+                            <div className="w-2/12 text-right">
+                              <strong>
+                                ₹
+                                {(charge.rate * charge.quantity).toLocaleString(
+                                  "en-IN",
+                                )}
+                              </strong>
+                            </div>
                           </div>
                         );
                       })}

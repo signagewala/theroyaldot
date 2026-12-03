@@ -223,7 +223,7 @@ export async function PATCH(
   }
 
   if (body.extraCharges !== undefined) {
-    if (!Array.isArray(body.extraCharges) || body.extraCharges.length > 20) {
+    if (!Array.isArray(body.extraCharges) || body.extraCharges.length > 50) {
       return NextResponse.json(
         { error: "Invalid extra charges." },
         { status: 400 },
