@@ -151,22 +151,27 @@ export default function Home() {
   return (
     <main>
       <header className="site-header">
-        <a className="brand" href="#home" aria-label="The Royal Dot home">
-          <span className="brand-mark">
-            R<span>·</span>D
-          </span>
-          <span className="brand-name">
-            THE ROYAL DOT<small>BANQUET & RESORT</small>
+        <a className="flex gap-4" href="#home" aria-label="The Royal Dot home">
+          <img
+            className=""
+            src="/brandmark.png"
+            alt="The Royal Dot"
+            width={48}
+            // height={48}
+          />
+          <span className="text-white text-nowrap flex flex-col">
+            <strong>THE ROYAL DOT</strong>
+            <small>BANQUET & RESORT</small>
           </span>
         </a>
-        <nav className="main-nav" aria-label="Main navigation">
+        <nav className="text-white flex">
           <a href="#spaces">The spaces</a>
           <a href="#experience">The experience</a>
           <a href="#stay">Stay with us</a>
         </nav>
-        <a className="header-cta" href="#enquire">
+        {/* <a className="header-cta" href="#enquire">
           Plan your event <span aria-hidden="true">↗</span>
-        </a>
+        </a> */}
       </header>
 
       <section className="hero" id="home">
