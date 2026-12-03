@@ -66,6 +66,7 @@ export async function GET() {
         pricingUpdatedAt: record.pricingUpdatedAt,
         createdAt: record.createdAt,
         billingUnits: record.billingUnits ?? 1,
+        defaultChargesInitialized: record.defaultChargesInitialized === true,
       })),
     });
   } catch (error) {

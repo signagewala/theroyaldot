@@ -120,6 +120,7 @@ type Booking = {
   utrNumber: string;
   finalAmount: number;
   balanceAmount: number;
+  defaultChargesInitialized?: boolean;
 };
 
 type StaffUser = {
@@ -207,10 +208,10 @@ export default function AdminDashboard({
           setChargesByBooking((current) => {
             const next = { ...current };
             for (const booking of bookingResult.bookings as Booking[]) {
-              if (!next[booking.id]) {
-                next[booking.id] = booking.extraCharges?.length
-                  ? booking.extraCharges
-                  : [];
+              if (booking.extraCharges?.length) {
+                next[booking.id] = booking.extraCharges;
+              } else if (!next[booking.id]?.length) {
+                next[booking.id] = [];
               }
             }
             return next;
@@ -238,6 +239,21 @@ export default function AdminDashboard({
             setDefaultDormitoryCost(pricingResult.dormitoryCost ?? null);
             if (Array.isArray(pricingResult.extraCharges)) {
               setExtraChargeOptions(pricingResult.extraCharges);
+              setChargesByBooking((current) => {
+                const next = { ...current };
+                for (const booking of bookingResult.bookings as Booking[]) {
+                  if (
+                    booking.extraCharges?.length === 0 &&
+                    booking.defaultChargesInitialized !== true
+                  ) {
+                    next[booking.id] = createDefaultCharges(
+                      booking.id,
+                      pricingResult.extraCharges,
+                    );
+                  }
+                }
+                return next;
+              });
             }
           }
         }
@@ -428,9 +444,14 @@ export default function AdminDashboard({
     setChargesByBooking((current) => {
       const next = { ...current };
       for (const booking of result.bookings as Booking[]) {
-        next[booking.id] = booking.extraCharges?.length
-          ? booking.extraCharges
-          : [];
+        if (booking.extraCharges?.length) {
+          next[booking.id] = booking.extraCharges;
+        } else if (!next[booking.id]?.length) {
+          next[booking.id] = createDefaultCharges(
+            booking.id,
+            extraChargeOptions,
+          );
+        }
       }
       return next;
     });
@@ -1426,4 +1447,17 @@ export default function AdminDashboard({
       </div>
     </main>
   );
+}
+
+function createDefaultCharges(
+  bookingId: string,
+  options: ExtraChargeOption[],
+): ExtraCharge[] {
+  return options.map((option) => ({
+    id: `${option.id}-${bookingId}`,
+    label: option.label,
+    rate: option.rate,
+    quantity: option.quantity,
+    amount: option.rate * option.quantity,
+  }));
 }
