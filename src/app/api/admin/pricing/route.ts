@@ -33,6 +33,7 @@ export async function GET() {
       roomCostPerRoom: record?.roomCostPerRoom ?? null,
       dormitoryCost: record?.dormitoryCost ?? null,
       extendedLawnCost: record?.extendedLawnCost ?? null,
+      extraCharges: record?.extraCharges || [],
     });
   } catch (error) {
     console.error("Unable to load pricing settings:", error);
@@ -57,6 +58,7 @@ export async function PUT(request: Request) {
     roomCostPerRoom?: unknown;
     dormitoryCost?: unknown;
     extendedLawnCost?: unknown;
+    extraCharges?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -67,39 +69,43 @@ export async function PUT(request: Request) {
     );
   }
 
-  if (
-    typeof body.selectionCosts !== "object" ||
-    body.selectionCosts === null ||
-    Array.isArray(body.selectionCosts)
-  ) {
-    return NextResponse.json(
-      { error: "Invalid selection costs." },
-      { status: 400 },
-    );
-  }
+  let selectionCosts: Record<string, number> | undefined;
 
-  const rawCosts = body.selectionCosts as Record<string, unknown>;
-  const selectionCosts: Record<string, number> = {};
-
-  for (const [selection, value] of Object.entries(rawCosts)) {
-    if (!allowedSelections.has(selection)) {
-      return NextResponse.json(
-        { error: "Invalid selected space." },
-        { status: 400 },
-      );
-    }
+  if (body.selectionCosts !== undefined) {
     if (
-      typeof value !== "number" ||
-      !Number.isFinite(value) ||
-      value < 0 ||
-      value > 100000000
+      typeof body.selectionCosts !== "object" ||
+      body.selectionCosts === null ||
+      Array.isArray(body.selectionCosts)
     ) {
       return NextResponse.json(
-        { error: "Costs must be valid positive amounts." },
+        { error: "Invalid selection costs." },
         { status: 400 },
       );
     }
-    selectionCosts[selection] = value;
+
+    const rawCosts = body.selectionCosts as Record<string, unknown>;
+    selectionCosts = {};
+
+    for (const [selection, value] of Object.entries(rawCosts)) {
+      if (!allowedSelections.has(selection)) {
+        return NextResponse.json(
+          { error: "Invalid selected space." },
+          { status: 400 },
+        );
+      }
+      if (
+        typeof value !== "number" ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 100000000
+      ) {
+        return NextResponse.json(
+          { error: "Costs must be valid positive amounts." },
+          { status: 400 },
+        );
+      }
+      selectionCosts[selection] = value;
+    }
   }
 
   let roomCostPerRoom: number | null = null;
@@ -150,23 +156,96 @@ export async function PUT(request: Request) {
     extendedLawnCost = body.extendedLawnCost;
   }
 
+  const extraChargeOptions: Array<{
+    id: string;
+    label: string;
+    rate: number;
+    quantity: number;
+    editableLabel: boolean;
+  }> = [];
+
+  if (body.extraCharges !== undefined) {
+    if (!Array.isArray(body.extraCharges) || body.extraCharges.length > 100) {
+      return NextResponse.json(
+        { error: "Invalid Other Charges list." },
+        { status: 400 },
+      );
+    }
+
+    const ids = new Set<string>();
+    for (const rawOption of body.extraCharges) {
+      if (typeof rawOption !== "object" || rawOption === null) {
+        return NextResponse.json(
+          { error: "Invalid Other Charge option." },
+          { status: 400 },
+        );
+      }
+
+      const option = rawOption as Record<string, unknown>;
+      const id = typeof option.id === "string" ? option.id.trim() : "";
+      const label = typeof option.label === "string" ? option.label.trim() : "";
+      const rate =
+        typeof option.rate === "number" ? option.rate : Number(option.rate);
+      const quantity =
+        typeof option.quantity === "number"
+          ? option.quantity
+          : Number(option.quantity);
+
+      if (
+        !id ||
+        ids.has(id) ||
+        !label ||
+        label.length > 100 ||
+        !Number.isFinite(rate) ||
+        rate < 0 ||
+        rate > 100000000 ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 100000
+      ) {
+        return NextResponse.json(
+          { error: "Check charge names, rates, and quantities." },
+          { status: 400 },
+        );
+      }
+
+      ids.add(id);
+      extraChargeOptions.push({
+        id,
+        label,
+        rate,
+        quantity,
+        editableLabel: option.editableLabel === true,
+      });
+    }
+  }
+
   try {
     const client = await getMongoClientPromise();
     const database = client.db(process.env.MONGODB_DB || "the_royal_dot");
-    await database.collection("pricing_settings").updateOne(
-      { key: "booking_defaults" },
-      {
-        $set: {
-          selectionCosts,
-          roomCostPerRoom,
-          dormitoryCost,
-          extendedLawnCost,
-          updatedAt: new Date(),
-          updatedBy: session.id,
-        },
-      },
-      { upsert: true },
-    );
+
+    const setFields: Record<string, unknown> = {
+      updatedAt: new Date(),
+      updatedBy: session.id,
+    };
+
+    if (selectionCosts !== undefined) setFields.selectionCosts = selectionCosts;
+    if (body.roomCostPerRoom !== undefined)
+      setFields.roomCostPerRoom = roomCostPerRoom;
+    if (body.dormitoryCost !== undefined)
+      setFields.dormitoryCost = dormitoryCost;
+    if (body.extendedLawnCost !== undefined)
+      setFields.extendedLawnCost = extendedLawnCost;
+    if (body.extraCharges !== undefined)
+      setFields.extraCharges = extraChargeOptions;
+
+    await database
+      .collection("pricing_settings")
+      .updateOne(
+        { key: "booking_defaults" },
+        { $set: setFields },
+        { upsert: true },
+      );
 
     return NextResponse.json({ success: true });
   } catch (error) {

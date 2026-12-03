@@ -138,6 +138,14 @@ type ExtraCharge = {
   amount: number;
 };
 
+type ExtraChargeOption = {
+  id: string;
+  label: string;
+  rate: number;
+  quantity: number;
+  editableLabel: boolean;
+};
+
 export default function AdminDashboard({
   name,
   role,
@@ -149,6 +157,7 @@ export default function AdminDashboard({
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
   const [activeTab, setActiveTab] = useState<"bookings" | "pricing" | "team">(
     "bookings",
   );
@@ -162,6 +171,8 @@ export default function AdminDashboard({
   const [defaultDormitoryCost, setDefaultDormitoryCost] = useState<
     number | null
   >(null);
+  const [extraChargeOptions, setExtraChargeOptions] =
+    useState<ExtraChargeOption[]>(defaultExtraCharges);
   const [chargesByBooking, setChargesByBooking] = useState<
     Record<string, ExtraCharge[]>
   >({});
@@ -225,6 +236,9 @@ export default function AdminDashboard({
             setDefaultExtendedLawnCost(pricingResult.extendedLawnCost ?? null);
             setDefaultRoomCost(pricingResult.roomCostPerRoom ?? null);
             setDefaultDormitoryCost(pricingResult.dormitoryCost ?? null);
+            if (Array.isArray(pricingResult.extraCharges)) {
+              setExtraChargeOptions(pricingResult.extraCharges);
+            }
           }
         }
       } catch (loadError) {
@@ -352,6 +366,7 @@ export default function AdminDashboard({
           extendedLawnCost: lawnValue === "" ? null : Number(lawnValue || 0),
           roomCostPerRoom: roomCost,
           dormitoryCost,
+          extraCharges: extraChargeOptions,
         }),
       });
       const result = await response.json();
@@ -520,7 +535,7 @@ export default function AdminDashboard({
     const type = selectedCharge[booking.id];
     if (!type) return;
 
-    const option = defaultExtraCharges.find((item) => item.id === type);
+    const option = extraChargeOptions.find((item) => item.id === type);
     if (!option) return;
 
     const uniqueId =
@@ -567,6 +582,71 @@ export default function AdminDashboard({
         (charge) => charge.id !== chargeId,
       ),
     }));
+  }
+
+  function addExtraChargeOption() {
+    const uniqueId =
+      typeof globalThis.crypto?.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : `charge-option-${Date.now()}`;
+    setExtraChargeOptions((current) => [
+      ...current,
+      {
+        id: uniqueId,
+        label: "New charge",
+        rate: 0,
+        quantity: 1,
+        editableLabel: true,
+      },
+    ]);
+  }
+
+  function updateExtraChargeOption(
+    id: string,
+    field: "label" | "rate" | "quantity",
+    value: string,
+  ) {
+    setExtraChargeOptions((current) =>
+      current.map((option) => {
+        if (option.id !== id) return option;
+        if (field === "label") return { ...option, label: value };
+        return { ...option, [field]: Math.max(0, Number(value || 0)) };
+      }),
+    );
+  }
+
+  function removeExtraChargeOption(id: string) {
+    setExtraChargeOptions((current) =>
+      current.filter((option) => option.id !== id),
+    );
+  }
+
+  async function saveExtraChargeOptions() {
+    setError("");
+    setSuccessMessage("");
+    try {
+      const response = await fetch("/api/admin/pricing", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          selectionCosts: defaultSelectionCosts,
+          extendedLawnCost: defaultExtendedLawnCost,
+          roomCostPerRoom: defaultRoomCost,
+          dormitoryCost: defaultDormitoryCost,
+          extraCharges: extraChargeOptions,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.error || "Unable to save Other Charges.");
+      setSuccessMessage("Other Charges catalogue saved successfully.");
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to save Other Charges.",
+      );
+    }
   }
 
   if (loading)
@@ -618,6 +698,11 @@ export default function AdminDashboard({
         {error && (
           <p className="staff-form-error" role="alert">
             {error}
+          </p>
+        )}
+        {successMessage && (
+          <p className="staff-form-success" role="alert">
+            {successMessage}
           </p>
         )}
 
@@ -866,7 +951,7 @@ export default function AdminDashboard({
                         }
                       >
                         <option value="">Add a charge…</option>
-                        {defaultExtraCharges.map((charge) => (
+                        {extraChargeOptions.map((charge) => (
                           <option key={charge.id} value={charge.id}>
                             {charge.label}
                           </option>
@@ -1203,6 +1288,82 @@ export default function AdminDashboard({
                 Save suggested costs
               </button>
             </form>
+
+            <div className="staff-charge-options">
+              <div className="staff-charge-options-head">
+                <h2>Other Charges dropdown</h2>
+                <button
+                  type="button"
+                  className="staff-save-button"
+                  onClick={addExtraChargeOption}
+                >
+                  Add charge option
+                </button>
+              </div>
+              {extraChargeOptions.map((option) => (
+                <div className="staff-charge-option-row" key={option.id}>
+                  <label>
+                    Charge name
+                    <input
+                      type="text"
+                      value={option.label}
+                      onChange={(event) =>
+                        updateExtraChargeOption(
+                          option.id,
+                          "label",
+                          event.target.value,
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Default rate
+                    <input
+                      type="number"
+                      min="0"
+                      value={option.rate}
+                      onChange={(event) =>
+                        updateExtraChargeOption(
+                          option.id,
+                          "rate",
+                          event.target.value,
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Default quantity
+                    <input
+                      type="number"
+                      min="0"
+                      value={option.quantity}
+                      onChange={(event) =>
+                        updateExtraChargeOption(
+                          option.id,
+                          "quantity",
+                          event.target.value,
+                        )
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="staff-remove-button"
+                    onClick={() => removeExtraChargeOption(option.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="staff-save-button"
+              onClick={saveExtraChargeOptions}
+            >
+              Save Other Charges catalogue
+            </button>
           </section>
         ) : (
           <section>
