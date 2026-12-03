@@ -648,8 +648,12 @@ export default function AdminDashboard({
 
                   <div className="staff-booking-grid">
                     <div>
-                      <span>Event date</span>
-                      <strong>{booking.eventDate}</strong>
+                      <span>Event schedule</span>
+                      <strong>
+                        {booking.startDate || booking.eventDate} · {booking.startTime || "12:00"}
+                        <br />
+                        to {booking.endDate || booking.eventDate} · {booking.endTime || "23:59"}
+                      </strong>
                     </div>
                     <div>
                       <span>Guests</span>
