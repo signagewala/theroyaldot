@@ -285,110 +285,110 @@ h1, h2, h3, p { margin-top: 0; }
 }
 
 @media (max-width: 650px) {
-  .site-header { height: 72px; padding: 0 5%; }
-  .brand { gap: 8px; }
-  .brand-mark { width: 36px; height: 36px; font-size: 15px; }
-  .brand-name { font-size: 9px; letter-spacing: 1.6px; }
-  .brand-name small { font-size: 7px; letter-spacing: 1.7px; }
-  .main-nav { display: none; }
-  .header-cta { padding: 11px 12px; font-size: 9px; }
-  .header-cta span { padding-left: 5px; }
-  .hero { min-height: 630px; }
-  .hero-image { background-position: 57% center; }
-  .hero-shade { background: linear-gradient(90deg, rgba(16,29,22,.75), rgba(16,29,22,.27)), linear-gradient(0deg, rgba(17,27,21,.35), transparent 35%); }
-  .hero-content { padding: 160px 7% 90px; }
-  .hero h1 { font-size: clamp(62px, 15vw, 82px); }
-  .hero-intro { max-width: 315px; font-size: 13px; }
-  .hero-caption { left: 7%; right: 7%; font-size: 7px; }
-  .hero-side-note { display: none; }
-  .intro-section { padding: 76px 8% 80px; display: block; }
-  .intro-label { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 27px; }
-  .intro-label .eyebrow { max-width: 170px; }
-  .ornament { font-size: 22px; }
-  .intro-copy h2, .section-heading h2, .details-copy h2 { font-size: 42px; }
-  .intro-stats { margin-top: 38px; padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--line); flex-direction: row; justify-content: space-between; gap: 12px; }
-  .intro-stats strong { font-size: 20px; }
-  .intro-stats span { max-width: 84px; font-size: 8px; line-height: 1.5; }
-  .spaces-section { padding: 70px 7% 76px; }
-  .section-heading { display: block; margin-bottom: 28px; }
-  .section-heading > p { margin: 12px 0 0; }
-  .spaces-grid { grid-template-columns: 1fr; gap: 18px; }
-  .space-photo { height: 290px; }
-  .space-info { padding: 14px 1px; }
-  .details-section { grid-template-columns: 1fr; }
-  .details-photo { min-height: 330px; }
-  .details-copy { padding: 67px 8% 70px; }
-  .feature-item { grid-template-columns: 30px 1fr; }
-  .amenities { padding: 67px 8% 72px; }
-  .amenity-grid { grid-template-columns: 1fr; gap: 31px; margin-top: 34px; }
-  .amenity-grid p { max-width: 260px; }
-  .booking-section { padding: 72px 6%; grid-template-columns: 1fr; gap: 35px; }
-  .booking-intro { position: static; }
-  .booking-intro h2 { font-size: 52px; }
-  .address-block { margin-top: 30px; }
-  .booking-form { padding: 27px 19px; }
-  .field-row { flex-direction: column; gap: 0; }
-  .choices-grid { grid-template-columns: 1fr; }
-  .choice-card { min-height: 52px; }
-  .site-footer { min-height: 225px; padding: 34px 6% 20px; grid-template-columns: 1fr auto; gap: 18px; }
-  .site-footer > p { grid-column: 1 / -1; grid-row: 2; text-align: left; }
-  .back-top { grid-column: 2; grid-row: 1; }
-  .footer-bottom { margin-top: 27px; font-size: 8px; }
-}
+  html { overflow-x: hidden; }
+  body { width: 100%; overflow-x: hidden; }
 
-@media (max-width: 480px) {
-  .site-header { height: 68px; }
-  .brand-name small { display: none; }
-  .header-cta { min-height: 42px; display: inline-flex; align-items: center; }
+  .site-header {
+    position: absolute;
+    z-index: 20;
+    width: 100%;
+    height: 68px;
+    padding: 0 18px;
+    background: transparent;
+  }
+  .brand-name { color: #fff; text-shadow: 0 1px 12px rgba(0,0,0,.18); }
+  .brand-name small { color: rgba(255,255,255,.78); }
+  .brand-mark { border-color: rgba(255,255,255,.72); color: #fff; background: rgba(29,41,34,.12); backdrop-filter: blur(8px); }
+  .brand-mark span { color: #e2c58e; }
+  .header-cta {
+    min-height: 42px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255,255,255,.55);
+    background: rgba(29,41,34,.32);
+    color: #fff;
+    backdrop-filter: blur(10px);
+  }
 
-  .hero { min-height: 560px; }
-  .hero-content { padding: 120px 6% 72px; }
-  .hero h1 { font-size: clamp(54px, 17vw, 68px); }
-  .hero-intro { max-width: 290px; line-height: 1.65; }
+  .hero { min-height: 100svh; height: 100svh; }
+  .hero-image { background-position: 58% center; transform: scale(1.01); }
+  .hero-shade {
+    background:
+      linear-gradient(180deg, rgba(10,24,17,.48) 0%, rgba(10,24,17,.06) 27%, rgba(10,24,17,.28) 62%, rgba(10,24,17,.78) 100%),
+      linear-gradient(90deg, rgba(10,24,17,.38), transparent 70%);
+  }
+  .hero-content {
+    min-height: 100svh;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-start;
+    padding: 86px 22px 78px;
+  }
+  .hero-eyebrow { margin-bottom: 16px; }
+  .hero h1 {
+    max-width: 330px;
+    margin: 0 0 16px;
+    font-size: clamp(58px, 16.5vw, 76px);
+    line-height: .94;
+    letter-spacing: -3.2px;
+  }
+  .hero-intro { max-width: 300px; margin: 0 0 22px; font-size: 13px; line-height: 1.65; }
+  .hero .button-light { min-height: 50px; width: auto; min-width: 190px; }
+  .hero-caption { left: 22px; right: 22px; bottom: 20px; }
+  .hero-caption span:first-child { display: none; }
+  .hero-caption span:last-child { margin-left: auto; }
 
-  .intro-section,
-  .spaces-section,
-  .amenities,
-  .details-copy { padding-left: 6%; padding-right: 6%; }
+  .intro-section { padding: 66px 22px 64px; }
+  .intro-label { margin-bottom: 24px; }
   .intro-copy h2,
   .section-heading h2,
   .details-copy h2,
-  .booking-intro h2 { font-size: clamp(38px, 12vw, 46px); }
-  .space-photo { height: 250px; }
-
-  .booking-section { padding: 52px 12px; }
-  .booking-intro { padding: 0 8px; }
-  .booking-intro h2 { margin-bottom: 14px; }
-  .address-block { margin-top: 24px; }
-  .booking-form {
+  .booking-intro h2 { letter-spacing: -1.8px; }
+  .intro-copy h2 { font-size: 44px; }
+  .intro-copy > p { font-size: 14px; line-height: 1.75; }
+  .intro-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     width: 100%;
-    padding: 22px 16px;
-    border-left: 0;
-    border-right: 0;
   }
-  .booking-form > h3 { font-size: 23px; }
-  .form-note { line-height: 1.5; }
-  .booking-form > label,
-  .field-row > label,
-  .booking-choices legend { font-size: 12px; }
-  .booking-form input:not([type="checkbox"]),
-  .booking-form textarea,
-  .room-count-input {
-    min-height: 48px;
-    padding: 12px;
-    font-size: 16px;
-  }
-  .field-row { gap: 0; }
-  .field-row > label { margin-bottom: 14px; }
-  .choices-grid { gap: 8px; }
-  .choice-card { min-height: 64px; align-items: center; padding: 12px; }
-  .choice-card strong { font-size: 12px; }
-  .choice-card small { font-size: 10px; }
-  .choice-check { width: 18px; height: 18px; flex-basis: 18px; line-height: 16px; }
-  .addon-choice { min-height: 58px; align-items: center !important; }
-  .addon-choice strong { font-size: 12px; }
-  .addon-choice small { font-size: 10px; }
-  .button-dark { min-height: 50px; font-size: 12px; }
+  .intro-stats div { min-width: 0; }
+
+  .spaces-section { padding: 58px 18px 64px; }
+  .section-heading { margin-bottom: 24px; }
+  .section-heading h2 { margin-top: 10px; font-size: 44px; }
+  .spaces-grid { gap: 22px; }
+  .space-photo { height: 280px; }
+  .space-info { min-height: 72px; }
+
+  .details-section { width: 100%; }
+  .details-photo { min-height: 300px; }
+  .details-copy { padding: 58px 22px 60px; }
+  .details-copy h2 { font-size: 44px; }
+
+  .amenities { padding: 58px 22px; }
+  .amenity-grid { margin-top: 32px; }
+
+  .booking-section { padding: 58px 12px 72px; }
+  .booking-intro { padding: 0 10px; }
+  .booking-intro h2 { font-size: 48px; }
+  .address-block { display: none; }
+
+  .site-footer { min-height: 210px; }
+}
+
+@media (max-width: 380px) {
+  .site-header { padding: 0 14px; }
+  .brand-name { font-size: 8px; }
+  .brand-name small { display: none; }
+  .header-cta { padding: 9px 10px; }
+  .hero-content { padding-left: 18px; padding-right: 18px; }
+  .hero h1 { font-size: 54px; }
+  .intro-copy h2,
+  .section-heading h2,
+  .details-copy h2 { font-size: 40px; }
+  .booking-intro h2 { font-size: 44px; }
+  .space-photo { height: 245px; }
 }
 
 @media (max-width: 650px) {
