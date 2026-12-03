@@ -36,6 +36,15 @@ export async function GET() {
         email: record.email,
         phone: record.phone,
         eventDate: record.eventDate,
+        startDate: record.startDate || record.eventDate,
+        startTime: record.startTime || "12:00",
+        endDate: record.endDate || record.eventDate,
+        endTime:
+          record.endTime ||
+          (record.endDate &&
+          record.endDate !== (record.startDate || record.eventDate)
+            ? "10:00"
+            : "23:59"),
         guests: record.guests,
         selections: record.selections,
         roomCount: record.roomCount ?? 0,
@@ -56,6 +65,7 @@ export async function GET() {
         internalNotes: record.internalNotes || "",
         pricingUpdatedAt: record.pricingUpdatedAt,
         createdAt: record.createdAt,
+        billingUnits: record.billingUnits ?? 1,
       })),
     });
   } catch (error) {

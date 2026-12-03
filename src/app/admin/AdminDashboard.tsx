@@ -96,6 +96,11 @@ type Booking = {
   email: string;
   phone: string;
   eventDate: string;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  billingUnits: number;
   guests: number;
   selections: string[];
   extendedLawn: boolean;
@@ -261,11 +266,27 @@ export default function AdminDashboard({
     const notesElement = document.querySelector<HTMLTextAreaElement>(
       `[data-notes="${booking.id}"]`,
     );
+    const startDateElement = document.querySelector<HTMLInputElement>(
+      `[data-start-date="${booking.id}"]`,
+    );
+    const startTimeElement = document.querySelector<HTMLInputElement>(
+      `[data-start-time="${booking.id}"]`,
+    );
+    const endDateElement = document.querySelector<HTMLInputElement>(
+      `[data-end-date="${booking.id}"]`,
+    );
+    const endTimeElement = document.querySelector<HTMLInputElement>(
+      `[data-end-time="${booking.id}"]`,
+    );
 
     try {
       await updateBooking(booking.id, {
         status: statusElement?.value,
         internalNotes: notesElement?.value,
+        startDate: startDateElement?.value,
+        startTime: startTimeElement?.value,
+        endDate: endDateElement?.value,
+        endTime: endTimeElement?.value,
       });
     } catch (saveError) {
       setError(
@@ -759,6 +780,40 @@ export default function AdminDashboard({
                     <div className="staff-details">
                       <h3>Customer notes</h3>
                       <p>{booking.notes || "No additional notes."}</p>
+                      <div className="staff-event-range">
+                        <label>
+                          Start date
+                          <input
+                            type="date"
+                            defaultValue={booking.startDate}
+                            data-start-date={booking.id}
+                          />
+                        </label>
+                        <label>
+                          Start time
+                          <input
+                            type="time"
+                            defaultValue={booking.startTime}
+                            data-start-time={booking.id}
+                          />
+                        </label>
+                        <label>
+                          End date
+                          <input
+                            type="date"
+                            defaultValue={booking.endDate}
+                            data-end-date={booking.id}
+                          />
+                        </label>
+                        <label>
+                          End time
+                          <input
+                            type="time"
+                            defaultValue={booking.endTime}
+                            data-end-time={booking.id}
+                          />
+                        </label>
+                      </div>
                       <label>
                         Status
                         <select

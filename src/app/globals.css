@@ -250,6 +250,10 @@ h1, h2, h3, p { margin-top: 0; }
 .financial-totals div { display: flex; justify-content: space-between; gap: 8px; padding: 9px; background: #f5f3eb; font-size: 9px; }
 .financial-totals strong { color: var(--forest); }
 
+.staff-event-range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 14px; }
+.staff-event-range label { display: flex; flex-direction: column; gap: 5px; }
+.staff-event-range input { padding: 9px; border: 1px solid #dcd9cc; background: #fff; color: var(--ink); }
+
 @media (max-width: 900px) {
   .site-header { padding: 0 5%; }
   .main-nav { gap: 20px; }

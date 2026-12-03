@@ -15,6 +15,10 @@ type BookingRequest = {
   email?: unknown;
   phone?: unknown;
   eventDate?: unknown;
+  startDate?: unknown;
+  startTime?: unknown;
+  endDate?: unknown;
+  endTime?: unknown;
   guests?: unknown;
   selections?: unknown;
   roomCount?: unknown;
@@ -43,6 +47,10 @@ export async function POST(request: Request) {
     email,
     phone,
     eventDate,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
     guests,
     selections,
     roomCount,
@@ -54,7 +62,6 @@ export async function POST(request: Request) {
     !isString(name) ||
     !isString(email) ||
     !isString(phone) ||
-    !isString(eventDate) ||
     !isString(guests) ||
     !Array.isArray(selections) ||
     !selections.every((selection): selection is string => isString(selection))
@@ -70,11 +77,60 @@ export async function POST(request: Request) {
   const cleanPhone = phone.trim();
   const cleanNotes = isString(notes) ? notes.trim() : "";
   const guestCount = Number(guests);
-  const parsedEventDate = new Date(`${eventDate}T00:00:00.000Z`);
-  const validEventDate =
-    /^\d{4}-\d{2}-\d{2}$/.test(eventDate) &&
-    !Number.isNaN(parsedEventDate.getTime()) &&
-    parsedEventDate.toISOString().slice(0, 10) === eventDate;
+
+  const cleanStartDate = isString(startDate)
+    ? startDate
+    : isString(eventDate)
+      ? eventDate
+      : "";
+  const cleanStartTime = isString(startTime) ? startTime : "12:00";
+  const cleanEndDate = isString(endDate) ? endDate : cleanStartDate;
+  const cleanEndTime = isString(endTime)
+    ? endTime
+    : cleanEndDate === cleanStartDate
+      ? "23:59"
+      : "10:00";
+
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const validDate = (value: string) => {
+    if (!datePattern.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return (
+      !Number.isNaN(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === value
+    );
+  };
+  const validStartDate = validDate(cleanStartDate);
+  const validEndDate = validDate(cleanEndDate);
+  const validStartTime = timePattern.test(cleanStartTime);
+  const validEndTime = timePattern.test(cleanEndTime);
+  const startMillis =
+    validStartDate && validStartTime
+      ? new Date(`${cleanStartDate}T${cleanStartTime}:00.000Z`).getTime()
+      : NaN;
+  const endMillis =
+    validEndDate && validEndTime
+      ? new Date(`${cleanEndDate}T${cleanEndTime}:00.000Z`).getTime()
+      : NaN;
+  const validEventRange =
+    Number.isFinite(startMillis) &&
+    Number.isFinite(endMillis) &&
+    endMillis > startMillis;
+
+  const billingUnits = validEventRange
+    ? cleanEndDate === cleanStartDate
+      ? 1
+      : Math.max(
+          1,
+          Math.round(
+            (new Date(`${cleanEndDate}T00:00:00.000Z`).getTime() -
+              new Date(`${cleanStartDate}T00:00:00.000Z`).getTime()) /
+              86400000,
+          ),
+        )
+    : 0;
+
   const validSelections =
     selections.length > 0 &&
     selections.every((selection) => allowedSelections.has(selection)) &&
@@ -105,7 +161,11 @@ export async function POST(request: Request) {
     cleanEmail.length > 254 ||
     cleanPhone.length < 7 ||
     cleanPhone.length > 30 ||
-    !validEventDate ||
+    !validStartDate ||
+    !validStartTime ||
+    !validEndDate ||
+    !validEndTime ||
+    !validEventRange ||
     !Number.isInteger(guestCount) ||
     guestCount < 1 ||
     guestCount > 10000 ||
@@ -147,10 +207,11 @@ export async function POST(request: Request) {
 
     for (const selection of selections) {
       const configuredCost = configuredCosts[selection];
-      selectionCosts[selection] =
+      const unitCost =
         typeof configuredCost === "number" && Number.isFinite(configuredCost)
           ? configuredCost
           : 0;
+      selectionCosts[selection] = unitCost * billingUnits;
     }
 
     const configuredExtendedLawnCost =
@@ -171,13 +232,16 @@ export async function POST(request: Request) {
         : 0;
 
     if (wantsRooms) {
-      selectionCosts.rooms = roomCostPerRoom * parsedRoomCount;
+      selectionCosts.rooms = roomCostPerRoom * parsedRoomCount * billingUnits;
     }
     if (selections.includes("dormitory")) {
-      selectionCosts.dormitory = dormitoryCost;
+      selectionCosts.dormitory = dormitoryCost * billingUnits;
     }
 
-    const extendedLawnCost = extendedLawn ? configuredExtendedLawnCost : null;
+    const extendedLawnCost =
+      extendedLawn && configuredExtendedLawnCost !== null
+        ? configuredExtendedLawnCost * billingUnits
+        : null;
     const totalCost =
       Object.values(selectionCosts).reduce((sum, cost) => sum + cost, 0) +
       (extendedLawnCost ?? 0);
@@ -186,7 +250,7 @@ export async function POST(request: Request) {
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-      eventDate,
+      eventDate: cleanStartDate,
       guests: guestCount,
       selections,
       roomCount: wantsRooms ? parsedRoomCount : 0,

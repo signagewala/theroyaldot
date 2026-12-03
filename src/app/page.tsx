@@ -57,6 +57,10 @@ export default function Home() {
   const [selected, setSelected] = useState<string[]>([]);
   const [roomCount, setRoomCount] = useState(1);
   const [extendedLawn, setExtendedLawn] = useState(false);
+  const [startDate, setStartDate] = useState("");
+  const [startTime, setStartTime] = useState("12:00");
+  const [endDate, setEndDate] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -78,6 +82,19 @@ export default function Home() {
     });
   }
 
+  function applyStartDate(value: string) {
+    setStartDate(value);
+    if (!endDate || endDate < value) {
+      setEndDate(value);
+      setEndTime("23:59");
+    }
+  }
+
+  function applyEndDate(value: string) {
+    setEndDate(value);
+    setEndTime(!startDate || value === startDate ? "23:59" : "10:00");
+  }
+
   async function submitBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -94,6 +111,10 @@ export default function Home() {
           email: formData.get("email"),
           phone: formData.get("phone"),
           eventDate: formData.get("eventDate"),
+          startDate: formData.get("startDate"),
+          startTime: formData.get("startTime"),
+          endDate: formData.get("endDate"),
+          endTime: formData.get("endTime"),
           guests: formData.get("guests"),
           selections: selected,
           roomCount: selected.includes("rooms") ? roomCount : 0,
@@ -113,6 +134,10 @@ export default function Home() {
       setSelected([]);
       setRoomCount(1);
       setExtendedLawn(false);
+      setStartDate("");
+      setStartTime("12:00");
+      setEndDate("");
+      setEndTime("");
     } catch (error) {
       setMessage(
         error instanceof Error
@@ -380,9 +405,50 @@ export default function Home() {
                 required
               />
             </label>
+          </div>
+          <div className="field-row">
             <label>
-              Event date
-              <input name="eventDate" type="date" required />
+              Event start date
+              <input
+                name="startDate"
+                type="date"
+                value={startDate}
+                onChange={(event) => applyStartDate(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Event start time
+              <input
+                name="startTime"
+                type="time"
+                value={startTime}
+                onChange={(event) => setStartTime(event.target.value)}
+                required
+              />
+            </label>
+          </div>
+          <div className="field-row">
+            <label>
+              Event end date
+              <input
+                name="endDate"
+                type="date"
+                min={startDate || undefined}
+                value={endDate}
+                onChange={(event) => applyEndDate(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Event end time
+              <input
+                name="endTime"
+                type="time"
+                value={endTime}
+                onChange={(event) => setEndTime(event.target.value)}
+                required
+              />
             </label>
           </div>
           <label>

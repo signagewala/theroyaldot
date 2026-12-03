@@ -36,6 +36,10 @@ export async function PATCH(
   let body: {
     status?: unknown;
     internalNotes?: unknown;
+    startDate?: unknown;
+    startTime?: unknown;
+    endDate?: unknown;
+    endTime?: unknown;
     selectionCosts?: unknown;
     extendedLawnCost?: unknown;
     selections?: unknown;
@@ -337,6 +341,77 @@ export async function PATCH(
     );
   }
 
+  if (
+    body.startDate !== undefined ||
+    body.startTime !== undefined ||
+    body.endDate !== undefined ||
+    body.endTime !== undefined
+  ) {
+    if (
+      typeof body.startDate !== "string" ||
+      typeof body.startTime !== "string" ||
+      typeof body.endDate !== "string" ||
+      typeof body.endTime !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "Invalid event date or time." },
+        { status: 400 },
+      );
+    }
+
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const validDate = (value: string) => {
+      if (!datePattern.test(value)) return false;
+      const parsed = new Date(`${value}T00:00:00.000Z`);
+      return (
+        !Number.isNaN(parsed.getTime()) &&
+        parsed.toISOString().slice(0, 10) === value
+      );
+    };
+
+    const startMillis = validDate(body.startDate)
+      ? new Date(`${body.startDate}T${body.startTime}:00.000Z`).getTime()
+      : NaN;
+    const endMillis = validDate(body.endDate)
+      ? new Date(`${body.endDate}T${body.endTime}:00.000Z`).getTime()
+      : NaN;
+
+    if (
+      !validDate(body.startDate) ||
+      !validDate(body.endDate) ||
+      !timePattern.test(body.startTime) ||
+      !timePattern.test(body.endTime) ||
+      !Number.isFinite(startMillis) ||
+      !Number.isFinite(endMillis) ||
+      endMillis <= startMillis
+    ) {
+      return NextResponse.json(
+        { error: "The event end must be after the event start." },
+        { status: 400 },
+      );
+    }
+
+    const billingUnits =
+      body.endDate === body.startDate
+        ? 1
+        : Math.max(
+            1,
+            Math.round(
+              (new Date(`${body.endDate}T00:00:00.000Z`).getTime() -
+                new Date(`${body.startDate}T00:00:00.000Z`).getTime()) /
+                86400000,
+            ),
+          );
+
+    update.eventDate = body.startDate;
+    update.startDate = body.startDate;
+    update.startTime = body.startTime;
+    update.endDate = body.endDate;
+    update.endTime = body.endTime;
+    update.billingUnits = billingUnits;
+  }
+
   if (Object.keys(update).length === 0) {
     return NextResponse.json(
       { error: "No valid changes supplied." },
@@ -347,6 +422,17 @@ export async function PATCH(
   try {
     const client = await getMongoClientPromise();
     const database = client.db(process.env.MONGODB_DB || "the_royal_dot");
+
+    const existing = await database
+      .collection("booking_requests")
+      .findOne({ _id: new ObjectId(id) });
+
+    if (!existing) {
+      return NextResponse.json(
+        { error: "Booking not found." },
+        { status: 404 },
+      );
+    }
 
     if (body.selections !== undefined) {
       const selections = body.selections as string[];
@@ -407,15 +493,85 @@ export async function PATCH(
       update.pricingUpdatedAt = new Date();
     }
 
-    const existing = await database
-      .collection("booking_requests")
-      .findOne({ _id: new ObjectId(id) });
+    if (body.selections !== undefined || body.startDate !== undefined) {
+      const selections =
+        body.selections !== undefined
+          ? (body.selections as string[])
+          : (existing.selections as string[]) || [];
+      const roomCount = selections.includes("rooms")
+        ? body.selections !== undefined
+          ? (update.roomCount as number)
+          : typeof existing.roomCount === "number"
+            ? existing.roomCount
+            : 0
+        : 0;
+      const pricing = await database
+        .collection("pricing_settings")
+        .findOne({ key: "booking_defaults" });
 
-    if (!existing) {
-      return NextResponse.json(
-        { error: "Booking not found." },
-        { status: 404 },
-      );
+      const configuredCosts =
+        pricing?.selectionCosts && typeof pricing.selectionCosts === "object"
+          ? (pricing.selectionCosts as Record<string, unknown>)
+          : {};
+      const billingUnits =
+        typeof update.billingUnits === "number"
+          ? update.billingUnits
+          : typeof existing.billingUnits === "number"
+            ? existing.billingUnits
+            : 1;
+      const recalculatedCosts: Record<string, number> = {};
+
+      for (const selection of selections) {
+        const configuredCost = configuredCosts[selection];
+        const unitCost =
+          typeof configuredCost === "number" && Number.isFinite(configuredCost)
+            ? configuredCost
+            : 0;
+        recalculatedCosts[selection] = unitCost * billingUnits;
+      }
+
+      if (selections.includes("rooms")) {
+        const costPerRoom =
+          typeof pricing?.roomCostPerRoom === "number" &&
+          Number.isFinite(pricing.roomCostPerRoom)
+            ? pricing.roomCostPerRoom
+            : 0;
+        recalculatedCosts.rooms = costPerRoom * roomCount * billingUnits;
+      }
+
+      if (selections.includes("dormitory")) {
+        const dormitoryCost =
+          typeof pricing?.dormitoryCost === "number" &&
+          Number.isFinite(pricing.dormitoryCost)
+            ? pricing.dormitoryCost
+            : 0;
+        recalculatedCosts.dormitory = dormitoryCost * billingUnits;
+      }
+
+      const configuredExtendedLawnCost =
+        typeof pricing?.extendedLawnCost === "number" &&
+        Number.isFinite(pricing.extendedLawnCost)
+          ? pricing.extendedLawnCost
+          : null;
+
+      const extendedLawn =
+        typeof update.extendedLawn === "boolean"
+          ? update.extendedLawn
+          : existing.extendedLawn === true;
+
+      update.selectionCosts = recalculatedCosts;
+      update.extendedLawnCost =
+        extendedLawn && configuredExtendedLawnCost !== null
+          ? configuredExtendedLawnCost * billingUnits
+          : null;
+      const recalculatedLawnCost =
+        typeof update.extendedLawnCost === "number"
+          ? update.extendedLawnCost
+          : 0;
+      update.totalCost =
+        Object.values(recalculatedCosts).reduce((sum, cost) => sum + cost, 0) +
+        recalculatedLawnCost;
+      update.pricingUpdatedAt = new Date();
     }
 
     const effectiveExtraCharges =
