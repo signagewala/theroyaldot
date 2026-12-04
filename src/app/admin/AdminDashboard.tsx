@@ -178,6 +178,27 @@ type BookingEstimate = {
   extendedLawnCost: number | null;
 };
 
+type NewBookingForm = {
+  name: string;
+  email: string;
+  phone: string;
+  guests: string;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  selections: string[];
+  roomCount: number;
+  extendedLawn: boolean;
+  notes: string;
+  discount: number;
+  advanceAmount: number;
+  paymentMode: PaymentMode;
+  utrNumber: string;
+};
+
+const NEW_BOOKING_CHARGES_KEY = "__new_booking__";
+
 let localUniqueId = 0;
 
 function createUniqueId(prefix: string) {
@@ -233,6 +254,11 @@ export default function AdminDashboard({
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [showCreateBookingForm, setShowCreateBookingForm] = useState(false);
+  const [creatingBooking, setCreatingBooking] = useState(false);
+  const [newBookingForm, setNewBookingForm] = useState<NewBookingForm>(() =>
+    createNewBookingForm(),
+  );
   const router = useRouter();
 
   useEffect(() => {
@@ -414,6 +440,7 @@ export default function AdminDashboard({
         return next;
       });
       setSuccessMessage("Booking saved successfully.");
+      alert("Booking saved successfully.");
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -538,7 +565,11 @@ export default function AdminDashboard({
   }
 
   function addCharge(booking: Booking) {
-    const type = selectedCharge[booking.id];
+    const type = selectedCharge[booking.id] || "";
+    addChargeByOption(booking.id, type);
+  }
+
+  function addChargeByOption(bookingId: string, type: string) {
     if (!type) return;
 
     const option = extraChargeOptions.find((item) => item.id === type);
@@ -556,17 +587,21 @@ export default function AdminDashboard({
 
     setChargesByBooking((current) => ({
       ...current,
-      [booking.id]: [...(current[booking.id] || []), charge],
+      [bookingId]: [...(current[bookingId] || []), charge],
     }));
   }
 
   function addCustomCharge(booking: Booking) {
+    addCustomChargeForBooking(booking.id);
+  }
+
+  function addCustomChargeForBooking(bookingId: string) {
     const uniqueId = createUniqueId("custom");
 
     setChargesByBooking((current) => ({
       ...current,
-      [booking.id]: [
-        ...(current[booking.id] || []),
+      [bookingId]: [
+        ...(current[bookingId] || []),
         {
           id: `custom-${uniqueId}`,
           label: "",
@@ -576,6 +611,15 @@ export default function AdminDashboard({
         },
       ],
     }));
+  }
+
+  function addNewBookingCharge() {
+    const type = selectedCharge[NEW_BOOKING_CHARGES_KEY] || "";
+    addChargeByOption(NEW_BOOKING_CHARGES_KEY, type);
+  }
+
+  function addNewBookingCustomCharge() {
+    addCustomChargeForBooking(NEW_BOOKING_CHARGES_KEY);
   }
 
   function updateCharge(
@@ -689,6 +733,33 @@ export default function AdminDashboard({
   const selectedBookings = selectedDate
     ? bookings.filter((booking) => bookingCoversDate(booking, selectedDate))
     : [];
+  const newBookingCharges = chargesByBooking[NEW_BOOKING_CHARGES_KEY] || [];
+  const newBookingDraft: BookingDraft = {
+    status: "contacted",
+    internalNotes: "",
+    startDate: newBookingForm.startDate,
+    startTime: newBookingForm.startTime,
+    endDate: newBookingForm.endDate,
+    endTime: newBookingForm.endTime,
+    selections: newBookingForm.selections,
+    roomCount: newBookingForm.roomCount,
+    extendedLawn: newBookingForm.extendedLawn,
+    selectionCosts: {},
+    extendedLawnCost: null,
+    discount: newBookingForm.discount,
+    advanceAmount: newBookingForm.advanceAmount,
+    paymentMode: newBookingForm.paymentMode,
+    utrNumber: newBookingForm.utrNumber,
+  };
+  const newBookingEstimate = calculateBookingEstimate({
+    role: "frontdesk",
+    draft: newBookingDraft,
+    defaultSelectionCosts,
+    defaultRoomCost,
+    defaultDormitoryCost,
+    defaultExtendedLawnCost,
+    extraCharges: newBookingCharges,
+  });
 
   function changeCalendarMonth(offset: number) {
     setCalendarMonth(
@@ -696,6 +767,122 @@ export default function AdminDashboard({
         new Date(current.getFullYear(), current.getMonth() + offset, 1),
     );
     setSelectedDate(null);
+    setShowCreateBookingForm(false);
+  }
+
+  function openCreateBookingForm() {
+    if (!selectedDate) return;
+    setNewBookingForm(createNewBookingForm(selectedDate));
+    setChargesByBooking((current) => ({
+      ...current,
+      [NEW_BOOKING_CHARGES_KEY]: [],
+    }));
+    setSelectedCharge((current) => ({
+      ...current,
+      [NEW_BOOKING_CHARGES_KEY]: "",
+    }));
+    setShowCreateBookingForm(true);
+  }
+
+  function toggleNewBookingSelection(selection: string, checked: boolean) {
+    setNewBookingForm((current) => {
+      const nextSelections = checked
+        ? normalizeSelections([...current.selections, selection])
+        : current.selections.filter((item) => item !== selection);
+
+      const hasLawn =
+        nextSelections.includes("lawn") ||
+        nextSelections.includes("full-property");
+
+      return {
+        ...current,
+        selections: nextSelections,
+        extendedLawn: hasLawn ? current.extendedLawn : false,
+      };
+    });
+  }
+
+  async function createBooking(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSuccessMessage("");
+    setCreatingBooking(true);
+
+    try {
+      const extraCharges = (chargesByBooking[NEW_BOOKING_CHARGES_KEY] || [])
+        .map((charge) => ({
+          ...charge,
+          label: charge.label.trim(),
+          amount: charge.rate * charge.quantity,
+        }))
+        .filter((charge) => charge.label.length > 0);
+
+      const roomCount = newBookingForm.selections.includes("rooms")
+        ? clampRoomCount(newBookingForm.roomCount)
+        : 0;
+      const hasLawn =
+        newBookingForm.selections.includes("lawn") ||
+        newBookingForm.selections.includes("full-property");
+      const response = await fetch("/api/admin/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newBookingForm.name,
+          email: newBookingForm.email,
+          phone: newBookingForm.phone,
+          guests: newBookingForm.guests,
+          eventDate: newBookingForm.startDate,
+          startDate: newBookingForm.startDate,
+          startTime: newBookingForm.startTime,
+          endDate: newBookingForm.endDate,
+          endTime: newBookingForm.endTime,
+          selections: normalizeSelections(newBookingForm.selections),
+          roomCount,
+          extendedLawn: hasLawn ? newBookingForm.extendedLawn : false,
+          notes: newBookingForm.notes,
+          extraCharges,
+          discount: normalizeNonNegative(newBookingForm.discount),
+          advanceAmount: normalizeNonNegative(newBookingForm.advanceAmount),
+          paymentMode: newBookingForm.paymentMode,
+          utrNumber: newBookingForm.utrNumber,
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to create booking.");
+      }
+
+      await loadBookings();
+      if (newBookingForm.startDate) {
+        setSelectedDate(newBookingForm.startDate);
+      }
+      if (typeof result.id === "string") {
+        setActiveBookingId(result.id);
+      }
+      setShowCreateBookingForm(false);
+      setNewBookingForm(createNewBookingForm(selectedDate || undefined));
+      setChargesByBooking((current) => {
+        const next = { ...current };
+        delete next[NEW_BOOKING_CHARGES_KEY];
+        return next;
+      });
+      setSelectedCharge((current) => {
+        const next = { ...current };
+        delete next[NEW_BOOKING_CHARGES_KEY];
+        return next;
+      });
+      setSuccessMessage("Booking created successfully.");
+      alert("Booking created successfully.");
+    } catch (createError) {
+      setError(
+        createError instanceof Error
+          ? createError.message
+          : "Unable to create booking.",
+      );
+    } finally {
+      setCreatingBooking(false);
+    }
   }
 
   function toDateKey(date: Date) {
@@ -850,6 +1037,7 @@ export default function AdminDashboard({
                       onClick={() => {
                         setSelectedDate(dateKey);
                         setActiveBookingId(null);
+                        setShowCreateBookingForm(false);
                       }}
                     >
                       <span>{date.getDate()}</span>
@@ -889,8 +1077,509 @@ export default function AdminDashboard({
                     { day: "numeric", month: "long", year: "numeric" },
                   )}
                 </h2>
-                <span>{selectedBookings.length} bookings</span>
+                <div className="calendar-selected-actions">
+                  <span>{selectedBookings.length} bookings</span>
+                  <button
+                    type="button"
+                    className="staff-save-button"
+                    onClick={openCreateBookingForm}
+                  >
+                    Create New Booking
+                  </button>
+                </div>
               </div>
+            )}
+
+            {selectedDate && showCreateBookingForm && (
+              <form className="staff-create-booking" onSubmit={createBooking}>
+                <h3>Create booking for {selectedDate}</h3>
+                <div className="staff-create-booking-grid">
+                  <label>
+                    Guest name
+                    <input
+                      required
+                      value={newBookingForm.name}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          name: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Email
+                    <input
+                      required
+                      type="email"
+                      value={newBookingForm.email}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          email: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Phone
+                    <input
+                      required
+                      value={newBookingForm.phone}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          phone: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Guests
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      value={newBookingForm.guests}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          guests: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Start date
+                    <input
+                      type="date"
+                      required
+                      value={newBookingForm.startDate}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          startDate: event.target.value,
+                          startTime: "12:00",
+                          endDate: event.target.value,
+                          endTime: "23:59",
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Start time
+                    <input
+                      type="time"
+                      required
+                      value={newBookingForm.startTime}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          startTime: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    End date
+                    <input
+                      type="date"
+                      required
+                      value={newBookingForm.endDate}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          endDate: event.target.value,
+                          endTime: "10:00",
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    End time
+                    <input
+                      type="time"
+                      required
+                      value={newBookingForm.endTime}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          endTime: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+
+                <div className="editable-space-list">
+                  {editableSpaces.map((space) => (
+                    <label key={`new-${space.id}`}>
+                      <input
+                        type="checkbox"
+                        checked={newBookingForm.selections.includes(space.id)}
+                        onChange={(event) =>
+                          toggleNewBookingSelection(
+                            space.id,
+                            event.target.checked,
+                          )
+                        }
+                      />
+                      <span>{space.title}</span>
+                    </label>
+                  ))}
+                </div>
+
+                {newBookingForm.selections.includes("rooms") && (
+                  <label className="editable-room-count">
+                    Number of rooms
+                    <input
+                      type="number"
+                      min="1"
+                      max="8"
+                      value={newBookingForm.roomCount}
+                      onChange={(event) =>
+                        setNewBookingForm((current) => ({
+                          ...current,
+                          roomCount: clampRoomCount(
+                            Number(event.target.value || 1),
+                          ),
+                        }))
+                      }
+                    />
+                  </label>
+                )}
+
+                <label className="editable-room-count">
+                  <input
+                    type="checkbox"
+                    checked={newBookingForm.extendedLawn}
+                    onChange={(event) => {
+                      const hasLawn =
+                        newBookingForm.selections.includes("lawn") ||
+                        newBookingForm.selections.includes("full-property");
+                      setNewBookingForm((current) => ({
+                        ...current,
+                        extendedLawn: hasLawn ? event.target.checked : false,
+                      }));
+                    }}
+                  />
+                  Extended lawn
+                </label>
+
+                <label>
+                  Notes
+                  <textarea
+                    rows={2}
+                    value={newBookingForm.notes}
+                    onChange={(event) =>
+                      setNewBookingForm((current) => ({
+                        ...current,
+                        notes: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+
+                <section className="staff-financial-section">
+                  <h3>Other Charges</h3>
+                  <div className="charge-add-controls">
+                    <select
+                      value={selectedCharge[NEW_BOOKING_CHARGES_KEY] || ""}
+                      onChange={(event) =>
+                        setSelectedCharge((current) => ({
+                          ...current,
+                          [NEW_BOOKING_CHARGES_KEY]: event.target.value,
+                        }))
+                      }
+                    >
+                      <option value="">Add a charge…</option>
+                      {extraChargeOptions.map((charge) => (
+                        <option key={charge.id} value={charge.id}>
+                          {charge.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="staff-save-button"
+                      onClick={addNewBookingCharge}
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      className="staff-save-button"
+                      onClick={addNewBookingCustomCharge}
+                    >
+                      Add custom charge
+                    </button>
+                  </div>
+
+                  <div className="extra-charge-grid">
+                    {newBookingCharges.map((charge) => {
+                      const isOther =
+                        charge.id.startsWith("others-") ||
+                        charge.id === "others" ||
+                        charge.id.startsWith("custom-");
+
+                      return (
+                        <div
+                          className="bg-white border border-gray-300 p-2 rounded flex grow items-center gap-2 w-full"
+                          key={charge.id}
+                        >
+                          {isOther ? (
+                            <div className="w-6/12 flex items-center ">
+                              <div className="w-1/12">
+                                <button
+                                  type="button"
+                                  className="charge-remove mr-2"
+                                  aria-label={`Remove ${charge.label}`}
+                                  onClick={() =>
+                                    removeCharge(
+                                      NEW_BOOKING_CHARGES_KEY,
+                                      charge.id,
+                                    )
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </div>
+                              <div className="w-11/12">
+                                <input
+                                  className="border border-gray-300 p-2 rounded"
+                                  aria-label="Other charge item"
+                                  placeholder="Item name"
+                                  value={
+                                    charge.label === "Others"
+                                      ? ""
+                                      : charge.label
+                                  }
+                                  onChange={(event) =>
+                                    updateCharge(
+                                      NEW_BOOKING_CHARGES_KEY,
+                                      charge.id,
+                                      "label",
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="w-6/12 strong">
+                              <button
+                                type="button"
+                                className="charge-remove mr-2"
+                                aria-label={`Remove ${charge.label}`}
+                                onClick={() =>
+                                  removeCharge(
+                                    NEW_BOOKING_CHARGES_KEY,
+                                    charge.id,
+                                  )
+                                }
+                              >
+                                ×
+                              </button>
+                              <strong>{charge.label}</strong>
+                            </div>
+                          )}
+                          <div className="w-2/12 ">
+                            <input
+                              className="w-full text-right border border-gray-300 p-2 rounded"
+                              type="number"
+                              min="0"
+                              value={charge.rate}
+                              onChange={(event) =>
+                                updateCharge(
+                                  NEW_BOOKING_CHARGES_KEY,
+                                  charge.id,
+                                  "rate",
+                                  event.target.value,
+                                )
+                              }
+                            />
+                          </div>
+                          <div className="w-1/12 ">
+                            <input
+                              className="w-full text-right border border-gray-300 p-2 rounded"
+                              type="number"
+                              min="0"
+                              value={charge.quantity}
+                              onChange={(event) =>
+                                updateCharge(
+                                  NEW_BOOKING_CHARGES_KEY,
+                                  charge.id,
+                                  "quantity",
+                                  event.target.value,
+                                )
+                              }
+                            />
+                          </div>
+                          <div className="w-2/12 text-right">
+                            <strong>
+                              ₹
+                              {(charge.rate * charge.quantity).toLocaleString(
+                                "en-IN",
+                              )}
+                            </strong>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="financial-summary-grid">
+                    <label>
+                      Discount (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        value={newBookingForm.discount}
+                        onChange={(event) =>
+                          setNewBookingForm((current) => ({
+                            ...current,
+                            discount: normalizeNonNegative(
+                              Number(event.target.value || 0),
+                            ),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Advance received (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        value={newBookingForm.advanceAmount}
+                        onChange={(event) =>
+                          setNewBookingForm((current) => ({
+                            ...current,
+                            advanceAmount: normalizeNonNegative(
+                              Number(event.target.value || 0),
+                            ),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Payment mode
+                      <select
+                        value={newBookingForm.paymentMode || "cash"}
+                        onChange={(event) =>
+                          setNewBookingForm((current) => ({
+                            ...current,
+                            paymentMode: event.target.value as PaymentMode,
+                          }))
+                        }
+                      >
+                        <option value="cash">Cash</option>
+                        <option value="online">Online</option>
+                      </select>
+                    </label>
+                    <label>
+                      UTR number
+                      <input
+                        value={newBookingForm.utrNumber}
+                        placeholder="Required for online"
+                        onChange={(event) =>
+                          setNewBookingForm((current) => ({
+                            ...current,
+                            utrNumber: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  <div className="financial-totals">
+                    <div>
+                      <span>Suggested base cost</span>
+                      <strong>
+                        ₹
+                        {Number(
+                          newBookingEstimate.baseCost || 0,
+                        ).toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Other charges</span>
+                      <strong>
+                        ₹
+                        {Number(
+                          newBookingEstimate.extraChargeTotal || 0,
+                        ).toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Discount</span>
+                      <strong>
+                        − ₹
+                        {Number(
+                          newBookingEstimate.discount || 0,
+                        ).toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Final amount</span>
+                      <strong>
+                        ₹
+                        {Number(
+                          newBookingEstimate.finalAmount || 0,
+                        ).toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Advance received</span>
+                      <strong>
+                        ₹
+                        {Number(
+                          newBookingEstimate.advanceAmount || 0,
+                        ).toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Balance</span>
+                      <strong>
+                        ₹
+                        {Number(
+                          newBookingEstimate.balanceAmount || 0,
+                        ).toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                  </div>
+                </section>
+
+                <div className="staff-create-booking-actions">
+                  <button
+                    type="button"
+                    className="staff-remove-button"
+                    onClick={() => {
+                      setShowCreateBookingForm(false);
+                      setNewBookingForm(createNewBookingForm(selectedDate));
+                      setChargesByBooking((current) => {
+                        const next = { ...current };
+                        delete next[NEW_BOOKING_CHARGES_KEY];
+                        return next;
+                      });
+                      setSelectedCharge((current) => {
+                        const next = { ...current };
+                        delete next[NEW_BOOKING_CHARGES_KEY];
+                        return next;
+                      });
+                    }}
+                    disabled={creatingBooking}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="staff-save-button"
+                    disabled={creatingBooking}
+                  >
+                    {creatingBooking ? "Creating..." : "Create Booking"}
+                  </button>
+                </div>
+              </form>
             )}
 
             <div className="booking-list">
@@ -1769,6 +2458,28 @@ function createDefaultCharges(
     quantity: option.quantity,
     amount: option.rate * option.quantity,
   }));
+}
+
+function createNewBookingForm(date?: string | null): NewBookingForm {
+  const bookingDate = date || "";
+  return {
+    name: "",
+    email: "",
+    phone: "",
+    guests: "100",
+    startDate: bookingDate,
+    startTime: "12:00",
+    endDate: bookingDate,
+    endTime: "23:59",
+    selections: ["hall"],
+    roomCount: 1,
+    extendedLawn: false,
+    notes: "",
+    discount: 0,
+    advanceAmount: 0,
+    paymentMode: "cash",
+    utrNumber: "",
+  };
 }
 
 function normalizeNonNegative(value: number | null | undefined) {
