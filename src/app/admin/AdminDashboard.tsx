@@ -746,7 +746,7 @@ export default function AdminDashboard({
 
   return (
     <main className="staff-dashboard">
-      <header className="staff-header">
+      <header hidden={role === "frontdesk"} className="staff-header">
         <Link className="staff-brand" href="/">
           THE ROYAL DOT
         </Link>
@@ -761,8 +761,8 @@ export default function AdminDashboard({
         </button>
       </header>
 
-      <div className="staff-content">
-        <div className="staff-tabs">
+      <div className="">
+        <div hidden={role === "frontdesk"} className="staff-tabs ">
           <button
             className={activeTab === "bookings" ? "active" : ""}
             onClick={() => setActiveTab("bookings")}
