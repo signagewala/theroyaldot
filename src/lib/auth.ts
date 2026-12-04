@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 
 export type StaffRole = "admin" | "frontdesk";
@@ -20,12 +20,21 @@ function getSecret() {
   return new TextEncoder().encode(secret);
 }
 
-export async function createStaffSession(session: StaffSession) {
-  const token = await new SignJWT({ staff: session })
+async function signStaffToken(session: StaffSession, expiresIn: string) {
+  return new SignJWT({ staff: session })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("12h")
+    .setExpirationTime(expiresIn)
     .sign(getSecret());
+}
+
+// Long-lived token for the offline-capable mobile app.
+export function createStaffAppToken(session: StaffSession) {
+  return signStaffToken(session, "30d");
+}
+
+export async function createStaffSession(session: StaffSession) {
+  const token = await signStaffToken(session, "12h");
 
   const cookieStore = await cookies();
   cookieStore.set(cookieName, token, {
@@ -44,7 +53,11 @@ export async function clearStaffSession() {
 
 export async function getStaffSession(): Promise<StaffSession | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(cookieName)?.value;
+  const authorization = (await headers()).get("authorization");
+  const bearer = authorization?.startsWith("Bearer ")
+    ? authorization.slice(7).trim()
+    : undefined;
+  const token = bearer || cookieStore.get(cookieName)?.value;
   if (!token) return null;
 
   try {

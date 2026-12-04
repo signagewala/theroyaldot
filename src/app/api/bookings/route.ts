@@ -24,6 +24,7 @@ type BookingRequest = {
   roomCount?: unknown;
   extendedLawn?: unknown;
   notes?: unknown;
+  clientRequestId?: unknown;
 };
 
 function isString(value: unknown): value is string {
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
     roomCount,
     extendedLawn,
     notes,
+    clientRequestId,
   } = body;
 
   if (
@@ -195,6 +197,22 @@ export async function POST(request: Request) {
     }
     const client = await getMongoClientPromise();
     const database = client.db(process.env.MONGODB_DB || "the_royal_dot");
+    // Lets the offline app retry a create without duplicating the enquiry.
+    const requestKey =
+      isString(clientRequestId) && clientRequestId.length <= 100
+        ? clientRequestId
+        : null;
+    if (requestKey) {
+      const existing = await database
+        .collection("booking_requests")
+        .findOne({ clientRequestId: requestKey }, { projection: { _id: 1 } });
+      if (existing) {
+        return NextResponse.json(
+          { success: true, id: existing._id.toString() },
+          { status: 200 },
+        );
+      }
+    }
     const pricing = await database
       .collection("pricing_settings")
       .findOne({ key: "booking_defaults" });
@@ -275,6 +293,7 @@ export async function POST(request: Request) {
       internalNotes: "",
       pricingUpdatedAt: null,
       createdAt: new Date(),
+      ...(requestKey ? { clientRequestId: requestKey } : {}),
     });
 
     return NextResponse.json(
