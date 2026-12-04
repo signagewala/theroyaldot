@@ -434,7 +434,7 @@ export async function PATCH(
       );
     }
 
-    if (body.selections !== undefined) {
+    if (body.selections !== undefined && body.selectionCosts === undefined) {
       const selections = body.selections as string[];
       const roomCount = selections.includes("rooms")
         ? (update.roomCount as number)
@@ -493,7 +493,10 @@ export async function PATCH(
       update.pricingUpdatedAt = new Date();
     }
 
-    if (body.selections !== undefined || body.startDate !== undefined) {
+    if (
+      (body.selections !== undefined || body.startDate !== undefined) &&
+      body.selectionCosts === undefined
+    ) {
       const selections =
         body.selections !== undefined
           ? (body.selections as string[])

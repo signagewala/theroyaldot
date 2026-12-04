@@ -147,6 +147,47 @@ type ExtraChargeOption = {
   editableLabel: boolean;
 };
 
+type PaymentMode = "cash" | "online" | null;
+
+type BookingDraft = {
+  status: string;
+  internalNotes: string;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  selections: string[];
+  roomCount: number;
+  extendedLawn: boolean;
+  selectionCosts: Record<string, number>;
+  extendedLawnCost: number | null;
+  discount: number;
+  advanceAmount: number;
+  paymentMode: PaymentMode;
+  utrNumber: string;
+};
+
+type BookingEstimate = {
+  selectionCosts: Record<string, number>;
+  baseCost: number;
+  extraChargeTotal: number;
+  discount: number;
+  advanceAmount: number;
+  finalAmount: number;
+  balanceAmount: number;
+  extendedLawnCost: number | null;
+};
+
+let localUniqueId = 0;
+
+function createUniqueId(prefix: string) {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  localUniqueId += 1;
+  return `${prefix}-${localUniqueId}`;
+}
+
 export default function AdminDashboard({
   name,
   role,
@@ -180,6 +221,9 @@ export default function AdminDashboard({
     useState<ExtraChargeOption[]>(defaultExtraCharges);
   const [chargesByBooking, setChargesByBooking] = useState<
     Record<string, ExtraCharge[]>
+  >({});
+  const [bookingDrafts, setBookingDrafts] = useState<
+    Record<string, BookingDraft>
   >({});
   const [selectedCharge, setSelectedCharge] = useState<Record<string, string>>(
     {},
@@ -298,70 +342,83 @@ export default function AdminDashboard({
     await loadBookings();
   }
 
-  async function saveDetails(booking: Booking) {
-    const statusElement = document.querySelector<HTMLSelectElement>(
-      `[data-status="${booking.id}"]`,
-    );
-    const notesElement = document.querySelector<HTMLTextAreaElement>(
-      `[data-notes="${booking.id}"]`,
-    );
-    const startDateElement = document.querySelector<HTMLInputElement>(
-      `[data-start-date="${booking.id}"]`,
-    );
-    const startTimeElement = document.querySelector<HTMLInputElement>(
-      `[data-start-time="${booking.id}"]`,
-    );
-    const endDateElement = document.querySelector<HTMLInputElement>(
-      `[data-end-date="${booking.id}"]`,
-    );
-    const endTimeElement = document.querySelector<HTMLInputElement>(
-      `[data-end-time="${booking.id}"]`,
-    );
-
-    try {
-      await updateBooking(booking.id, {
-        status: statusElement?.value,
-        internalNotes: notesElement?.value,
-        startDate: startDateElement?.value,
-        startTime: startTimeElement?.value,
-        endDate: endDateElement?.value,
-        endTime: endTimeElement?.value,
-      });
-    } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Unable to save changes.",
-      );
-    }
+  function updateBookingDraft(
+    booking: Booking,
+    updater: (current: BookingDraft) => BookingDraft,
+  ) {
+    setBookingDrafts((current) => {
+      const existing = current[booking.id] ?? createBookingDraft(booking);
+      return {
+        ...current,
+        [booking.id]: updater(existing),
+      };
+    });
   }
 
-  async function savePricing(booking: Booking) {
-    const selectionCosts: Record<string, number> = {};
-    booking.selections.forEach((selection) => {
-      const input = document.querySelector<HTMLInputElement>(
-        `[data-cost="${booking.id}:${selection}"]`,
-      );
-      selectionCosts[selection] = Number(input?.value || 0);
-    });
+  function getBookingDraft(booking: Booking) {
+    return bookingDrafts[booking.id] ?? createBookingDraft(booking);
+  }
 
-    const lawnInput = document.querySelector<HTMLInputElement>(
-      `[data-cost="${booking.id}:extended-lawn"]`,
-    );
+  async function saveBooking(booking: Booking, draft: BookingDraft) {
+    setError("");
+    setSuccessMessage("");
+    const selections = normalizeSelections(draft.selections);
+    const hasLawn =
+      selections.includes("lawn") || selections.includes("full-property");
+    const extendedLawn = hasLawn ? draft.extendedLawn : false;
+
+    const extraCharges = (chargesByBooking[booking.id] || []).map((charge) => ({
+      ...charge,
+      amount: charge.rate * charge.quantity,
+    }));
+
+    const body: Record<string, unknown> = {
+      status: draft.status,
+      internalNotes: draft.internalNotes,
+      startDate: draft.startDate,
+      startTime: draft.startTime,
+      endDate: draft.endDate,
+      endTime: draft.endTime,
+      selections,
+      roomCount: selections.includes("rooms")
+        ? clampRoomCount(draft.roomCount)
+        : 0,
+      extendedLawn,
+      extraCharges,
+      discount: normalizeNonNegative(draft.discount),
+      advanceAmount: normalizeNonNegative(draft.advanceAmount),
+      paymentMode: draft.paymentMode,
+      utrNumber: draft.utrNumber,
+    };
+
+    if (role === "admin") {
+      const selectionCosts: Record<string, number> = {};
+      for (const selection of selections) {
+        selectionCosts[selection] = normalizeNonNegative(
+          draft.selectionCosts[selection],
+        );
+      }
+
+      body.selectionCosts = selectionCosts;
+      body.extendedLawnCost =
+        extendedLawn && draft.extendedLawnCost !== null
+          ? normalizeNonNegative(draft.extendedLawnCost)
+          : null;
+    }
 
     try {
-      await updateBooking(booking.id, {
-        selectionCosts,
-        extendedLawnCost:
-          booking.extendedLawn && lawnInput
-            ? Number(lawnInput.value || 0)
-            : null,
+      await updateBooking(booking.id, body);
+      setBookingDrafts((current) => {
+        const next = { ...current };
+        delete next[booking.id];
+        return next;
       });
+      setSuccessMessage("Booking saved successfully.");
     } catch (saveError) {
       setError(
         saveError instanceof Error
           ? saveError.message
-          : "Unable to save pricing.",
+          : "Unable to save booking.",
       );
     }
   }
@@ -480,87 +537,6 @@ export default function AdminDashboard({
     router.push("/admin/login");
   }
 
-  async function saveFinancialDetails(booking: Booking) {
-    const extraCharges = (chargesByBooking[booking.id] || []).map((charge) => ({
-      ...charge,
-      amount: charge.rate * charge.quantity,
-    }));
-
-    const discountInput = document.querySelector<HTMLInputElement>(
-      `[data-discount="${booking.id}"]`,
-    );
-    const advanceInput = document.querySelector<HTMLInputElement>(
-      `[data-advance="${booking.id}"]`,
-    );
-    const paymentInput = document.querySelector<HTMLSelectElement>(
-      `[data-payment-mode="${booking.id}"]`,
-    );
-    const utrInput = document.querySelector<HTMLInputElement>(
-      `[data-utr="${booking.id}"]`,
-    );
-
-    try {
-      await updateBooking(booking.id, {
-        extraCharges,
-        discount: Number(discountInput?.value || 0),
-        advanceAmount: Number(advanceInput?.value || 0),
-        paymentMode: paymentInput?.value || null,
-        utrNumber: utrInput?.value || "",
-      });
-    } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Unable to save charges and payment.",
-      );
-    }
-  }
-
-  async function saveRequestedSpaces(booking: Booking) {
-    const selections: string[] = [];
-
-    for (const selection of [
-      "full-property",
-      "rooms",
-      "dormitory",
-      "hall",
-      "half-hall",
-      "lawn",
-    ]) {
-      const checkbox = document.querySelector<HTMLInputElement>(
-        `[data-space="${booking.id}:${selection}"]`,
-      );
-      if (checkbox?.checked) selections.push(selection);
-    }
-
-    if (selections.includes("full-property")) {
-      selections.splice(0, selections.length, "full-property");
-    }
-
-    const roomInput = document.querySelector<HTMLInputElement>(
-      `[data-room-count="${booking.id}"]`,
-    );
-    const lawnInput = document.querySelector<HTMLInputElement>(
-      `[data-extended-lawn="${booking.id}"]`,
-    );
-
-    try {
-      await updateBooking(booking.id, {
-        selections,
-        roomCount: selections.includes("rooms")
-          ? Math.max(1, Math.min(8, Number(roomInput?.value || 1)))
-          : 0,
-        extendedLawn: Boolean(lawnInput?.checked),
-      });
-    } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Unable to update requested spaces.",
-      );
-    }
-  }
-
   function addCharge(booking: Booking) {
     const type = selectedCharge[booking.id];
     if (!type) return;
@@ -568,10 +544,7 @@ export default function AdminDashboard({
     const option = extraChargeOptions.find((item) => item.id === type);
     if (!option) return;
 
-    const uniqueId =
-      typeof globalThis.crypto?.randomUUID === "function"
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const uniqueId = createUniqueId(option.id);
 
     const charge: ExtraCharge = {
       id: `${option.id}-${uniqueId}`,
@@ -588,10 +561,7 @@ export default function AdminDashboard({
   }
 
   function addCustomCharge(booking: Booking) {
-    const uniqueId =
-      typeof globalThis.crypto?.randomUUID === "function"
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const uniqueId = createUniqueId("custom");
 
     setChargesByBooking((current) => ({
       ...current,
@@ -924,504 +894,628 @@ export default function AdminDashboard({
             )}
 
             <div className="booking-list">
-              {selectedBookings.map((booking) => (
-                <article className="staff-booking" key={booking.id}>
-                  <div className="staff-booking-head">
-                    <div>
-                      <h2>{booking.name}</h2>
-                      <p>
-                        {booking.email} · {booking.phone}
-                      </p>
-                    </div>
-                    <span className={`status-pill status-${booking.status}`}>
-                      {statusLabels[booking.status] || booking.status}
-                    </span>
-                    <span
-                      onClick={toggleBookingExpanded(booking.id)}
-                      className="cursor-pointer"
-                    >
-                      {activeBookingId === booking.id
-                        ? "Hide details"
-                        : "View details"}
-                    </span>
-                  </div>
-                  {activeBookingId === booking.id && (
-                    <div className="staff-booking-grid">
+              {selectedBookings.map((booking) => {
+                const draft = getBookingDraft(booking);
+                const charges = chargesByBooking[booking.id] || [];
+                const estimate = calculateBookingEstimate({
+                  role,
+                  draft,
+                  defaultSelectionCosts,
+                  defaultRoomCost,
+                  defaultDormitoryCost,
+                  defaultExtendedLawnCost,
+                  extraCharges: charges,
+                });
+
+                return (
+                  <article className="staff-booking" key={booking.id}>
+                    <div className="staff-booking-head">
                       <div>
-                        <span>Event schedule</span>
-                        <strong>
-                          {booking.startDate || booking.eventDate} ·{" "}
-                          {booking.startTime || "12:00"}
-                          <br />
-                          to {booking.endDate || booking.eventDate} ·{" "}
-                          {booking.endTime || "23:59"}
-                        </strong>
+                        <h2>
+                          {booking.name}{" "}
+                          <span className="text-sm text-muted">
+                            ({booking.notes})
+                          </span>{" "}
+                        </h2>
+                        <p>
+                          {booking.startDate}{" "}
+                          {booking.startDate === booking.endDate
+                            ? ""
+                            : `to ${booking.endDate}`}
+                        </p>
+                        <span className="text-sm text-muted">
+                          ({booking.guests} for {booking.selections.join(", ")})
+                        </span>
                       </div>
-                      <div>
-                        <span>Guests</span>
-                        <strong>{booking.guests}</strong>
-                      </div>
-                      <div>
-                        <span>Submitted</span>
-                        <strong>
-                          {new Date(booking.createdAt).toLocaleDateString(
-                            "en-IN",
-                          )}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>Private total</span>
-                        <strong>
-                          ₹
-                          {Number(booking.totalCost || 0).toLocaleString(
-                            "en-IN",
-                          )}
-                        </strong>
+                      <div className="flex flex-col gap-2">
+                        <span
+                          className={`status-pill status-${booking.status}`}
+                        >
+                          {statusLabels[booking.status] || booking.status}
+                        </span>
+                        <span
+                          onClick={toggleBookingExpanded(booking.id)}
+                          className="cursor-pointer"
+                        >
+                          {activeBookingId === booking.id
+                            ? "Hide details"
+                            : "View details"}
+                        </span>
                       </div>
                     </div>
-                  )}
-                  {activeBookingId === booking.id && (
-                    <div className="staff-two-columns">
-                      <div className="staff-selections">
-                        <h3>Requested spaces</h3>
-                        <div className="editable-space-list">
-                          {editableSpaces.map((space) => (
-                            <label key={space.id}>
+
+                    {activeBookingId === booking.id && (
+                      <div className="staff-two-columns">
+                        <div className="staff-details">
+                          <div className="staff-event-range">
+                            <label>
+                              Start date
                               <input
-                                type="checkbox"
-                                defaultChecked={booking.selections.includes(
-                                  space.id,
-                                )}
-                                data-space={`${booking.id}:${space.id}`}
+                                type="date"
+                                value={draft.startDate}
+                                data-start-date={booking.id}
+                                onChange={(event) => {
+                                  const newStartDate = event.target.value;
+                                  updateBookingDraft(booking, (current) => ({
+                                    ...current,
+                                    startDate: newStartDate,
+                                    startTime: "12:00",
+                                    endDate: newStartDate,
+                                    endTime: "23:59",
+                                    // endDate:
+                                    //   current.endDate < newStartDate
+                                    //     ? newStartDate
+                                    //     : current.endDate,
+                                  }));
+                                }}
                               />
-                              <span>{space.title}</span>
                             </label>
-                          ))}
-                        </div>
-                        {booking.selections.includes("rooms") && (
-                          <label className="editable-room-count">
-                            Number of rooms
-                            <input
-                              type="number"
-                              min="1"
-                              max="8"
-                              defaultValue={booking.roomCount || 1}
-                              data-room-count={booking.id}
+                            <label>
+                              Start time
+                              <input
+                                type="time"
+                                value={draft.startTime}
+                                data-start-time={booking.id}
+                                onChange={(event) =>
+                                  updateBookingDraft(booking, (current) => ({
+                                    ...current,
+                                    startTime: event.target.value,
+                                  }))
+                                }
+                              />
+                            </label>
+                            <label>
+                              End date
+                              <input
+                                type="date"
+                                value={draft.endDate}
+                                data-end-date={booking.id}
+                                onChange={(event) =>
+                                  updateBookingDraft(booking, (current) => ({
+                                    ...current,
+                                    endDate: event.target.value,
+                                    endTime: "10:00",
+                                  }))
+                                }
+                              />
+                            </label>
+                            <label>
+                              End time
+                              <input
+                                type="time"
+                                value={draft.endTime}
+                                data-end-time={booking.id}
+                                onChange={(event) =>
+                                  updateBookingDraft(booking, (current) => ({
+                                    ...current,
+                                    endTime: event.target.value,
+                                  }))
+                                }
+                              />
+                            </label>
+                          </div>
+                          <label>
+                            Status
+                            <select
+                              value={draft.status}
+                              data-status={booking.id}
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => ({
+                                  ...current,
+                                  status: event.target.value,
+                                }))
+                              }
+                            >
+                              {Object.entries(statusLabels).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                          <label>
+                            Internal notes
+                            <textarea
+                              rows={3}
+                              value={draft.internalNotes}
+                              data-notes={booking.id}
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => ({
+                                  ...current,
+                                  internalNotes: event.target.value,
+                                }))
+                              }
                             />
                           </label>
-                        )}
-                        <label className="editable-room-count">
-                          <input
-                            type="checkbox"
-                            defaultChecked={booking.extendedLawn}
-                            data-extended-lawn={booking.id}
-                          />
-                          Extended lawn
-                        </label>
-                        <button
-                          type="button"
-                          className="staff-save-button"
-                          onClick={() => saveRequestedSpaces(booking)}
-                        >
-                          Save requested spaces
-                        </button>
-                        {booking.selections.map((selection) => (
-                          <div className="staff-cost-row" key={selection}>
-                            <span>
-                              {selectionTitles[selection] || selection}
-                            </span>
-                            {role === "admin" ? (
-                              <label>
-                                <span>₹</span>
+                        </div>
+                        <div className="staff-selections">
+                          <h3>Required spaces</h3>
+                          {/* <div className="editable-space-list"> */}
+                          <div className="flex flex-col gap-2 editable-space-list">
+                            {editableSpaces.map((space) => (
+                              <label key={space.id}>
                                 <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  defaultValue={
-                                    booking.selectionCosts[selection] ?? 0
+                                  type="checkbox"
+                                  checked={draft.selections.includes(space.id)}
+                                  data-space={`${booking.id}:${space.id}`}
+                                  onChange={(event) =>
+                                    updateBookingDraft(booking, (current) => {
+                                      const nextSelections = event.target
+                                        .checked
+                                        ? normalizeSelections([
+                                            ...current.selections,
+                                            space.id,
+                                          ])
+                                        : current.selections.filter(
+                                            (selection) =>
+                                              selection !== space.id,
+                                          );
+
+                                      const hasLawn =
+                                        nextSelections.includes("lawn") ||
+                                        nextSelections.includes(
+                                          "full-property",
+                                        );
+                                      const nextExtendedLawn = hasLawn
+                                        ? current.extendedLawn
+                                        : false;
+
+                                      return {
+                                        ...current,
+                                        selections: nextSelections,
+                                        extendedLawn: nextExtendedLawn,
+                                      };
+                                    })
                                   }
-                                  data-cost={`${booking.id}:${selection}`}
                                 />
+                                <span>{space.title}</span>
                               </label>
-                            ) : (
-                              <strong>
-                                ₹
-                                {Number(
-                                  booking.selectionCosts[selection] || 0,
-                                ).toLocaleString("en-IN")}
-                              </strong>
-                            )}
+                            ))}
                           </div>
-                        ))}
-                        {booking.extendedLawn && (
-                          <div className="staff-cost-row">
-                            <span>Extended lawn</span>
-                            {role === "admin" ? (
-                              <label>
-                                <span>₹</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  defaultValue={booking.extendedLawnCost ?? 0}
-                                  data-cost={`${booking.id}:extended-lawn`}
-                                />
-                              </label>
-                            ) : (
-                              <strong>
-                                ₹
-                                {Number(
-                                  booking.extendedLawnCost || 0,
-                                ).toLocaleString("en-IN")}
-                              </strong>
-                            )}
-                          </div>
-                        )}
-                        {role === "admin" && (
+                          {draft.selections.includes("rooms") && (
+                            <label className="editable-room-count">
+                              Number of rooms
+                              <input
+                                type="number"
+                                min="1"
+                                max="8"
+                                value={draft.roomCount}
+                                data-room-count={booking.id}
+                                onChange={(event) =>
+                                  updateBookingDraft(booking, (current) => ({
+                                    ...current,
+                                    roomCount: clampRoomCount(
+                                      Number(event.target.value || 1),
+                                    ),
+                                  }))
+                                }
+                              />
+                            </label>
+                          )}
+                          <label className="editable-room-count">
+                            <input
+                              type="checkbox"
+                              checked={draft.extendedLawn}
+                              data-extended-lawn={booking.id}
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => {
+                                  const hasLawn =
+                                    current.selections.includes("lawn") ||
+                                    current.selections.includes(
+                                      "full-property",
+                                    );
+                                  return {
+                                    ...current,
+                                    extendedLawn: hasLawn
+                                      ? event.target.checked
+                                      : false,
+                                  };
+                                })
+                              }
+                            />
+                            Extended lawn
+                          </label>
+                          {draft.selections.map((selection) => (
+                            <div className="staff-cost-row" key={selection}>
+                              <span>
+                                {selectionTitles[selection] || selection}
+                              </span>
+                              {role === "admin" ? (
+                                <label>
+                                  <span>₹</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={
+                                      draft.selectionCosts[selection] ??
+                                      estimate.selectionCosts[selection] ??
+                                      0
+                                    }
+                                    data-cost={`${booking.id}:${selection}`}
+                                    onChange={(event) =>
+                                      updateBookingDraft(
+                                        booking,
+                                        (current) => ({
+                                          ...current,
+                                          selectionCosts: {
+                                            ...current.selectionCosts,
+                                            [selection]: normalizeNonNegative(
+                                              Number(event.target.value || 0),
+                                            ),
+                                          },
+                                        }),
+                                      )
+                                    }
+                                  />
+                                </label>
+                              ) : (
+                                <strong>
+                                  ₹
+                                  {Number(
+                                    estimate.selectionCosts[selection] || 0,
+                                  ).toLocaleString("en-IN")}
+                                </strong>
+                              )}
+                            </div>
+                          ))}
+                          {draft.extendedLawn && (
+                            <div className="staff-cost-row">
+                              <span>Extended lawn</span>
+                              {role === "admin" ? (
+                                <label>
+                                  <span>₹</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={draft.extendedLawnCost ?? 0}
+                                    data-cost={`${booking.id}:extended-lawn`}
+                                    onChange={(event) =>
+                                      updateBookingDraft(
+                                        booking,
+                                        (current) => ({
+                                          ...current,
+                                          extendedLawnCost:
+                                            normalizeNonNegative(
+                                              Number(event.target.value || 0),
+                                            ),
+                                        }),
+                                      )
+                                    }
+                                  />
+                                </label>
+                              ) : (
+                                <strong>
+                                  ₹
+                                  {Number(
+                                    estimate.extendedLawnCost || 0,
+                                  ).toLocaleString("en-IN")}
+                                </strong>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {activeBookingId === booking.id && (
+                      <section className="staff-financial-section">
+                        <h3>Other Charges</h3>
+                        <div className="charge-add-controls">
+                          <select
+                            value={selectedCharge[booking.id] || ""}
+                            onChange={(event) =>
+                              setSelectedCharge((current) => ({
+                                ...current,
+                                [booking.id]: event.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">Add a charge…</option>
+                            {extraChargeOptions.map((charge) => (
+                              <option key={charge.id} value={charge.id}>
+                                {charge.label}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             className="staff-save-button"
-                            onClick={() => savePricing(booking)}
+                            onClick={() => addCharge(booking)}
                           >
-                            Save private costs
+                            Add
                           </button>
-                        )}
-                      </div>
-
-                      <div className="staff-details">
-                        <h3>Customer notes</h3>
-                        <p>{booking.notes || "No additional notes."}</p>
-                        <div className="staff-event-range">
-                          <label>
-                            Start date
-                            <input
-                              type="date"
-                              defaultValue={booking.startDate}
-                              data-start-date={booking.id}
-                            />
-                          </label>
-                          <label>
-                            Start time
-                            <input
-                              type="time"
-                              defaultValue={booking.startTime}
-                              data-start-time={booking.id}
-                            />
-                          </label>
-                          <label>
-                            End date
-                            <input
-                              type="date"
-                              defaultValue={booking.endDate}
-                              data-end-date={booking.id}
-                            />
-                          </label>
-                          <label>
-                            End time
-                            <input
-                              type="time"
-                              defaultValue={booking.endTime}
-                              data-end-time={booking.id}
-                            />
-                          </label>
-                        </div>
-                        <label>
-                          Status
-                          <select
-                            defaultValue={booking.status}
-                            data-status={booking.id}
+                          <button
+                            type="button"
+                            className="staff-save-button"
+                            onClick={() => addCustomCharge(booking)}
                           >
-                            {Object.entries(statusLabels).map(
-                              ([value, label]) => (
-                                <option key={value} value={value}>
-                                  {label}
-                                </option>
-                              ),
-                            )}
-                          </select>
-                        </label>
-                        <label>
-                          Internal notes
-                          <textarea
-                            rows={3}
-                            defaultValue={booking.internalNotes}
-                            data-notes={booking.id}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className="staff-save-button"
-                          onClick={() => saveDetails(booking)}
-                        >
-                          Save status & notes
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {activeBookingId === booking.id && (
-                    <section className="staff-financial-section">
-                      <h3>Other Charges</h3>
-                      <div className="charge-add-controls">
-                        <select
-                          value={selectedCharge[booking.id] || ""}
-                          onChange={(event) =>
-                            setSelectedCharge((current) => ({
-                              ...current,
-                              [booking.id]: event.target.value,
-                            }))
-                          }
-                        >
-                          <option value="">Add a charge…</option>
-                          {extraChargeOptions.map((charge) => (
-                            <option key={charge.id} value={charge.id}>
-                              {charge.label}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          className="staff-save-button"
-                          onClick={() => addCharge(booking)}
-                        >
-                          Add
-                        </button>
-                        <button
-                          type="button"
-                          className="staff-save-button"
-                          onClick={() => addCustomCharge(booking)}
-                        >
-                          Add custom charge
-                        </button>
-                      </div>
-                      <div className="flex justify-between gap-2 w-full border-t pt-2 ">
-                        <div className="w-7/12 text-left pl-5">
-                          <strong>Item</strong>
+                            Add custom charge
+                          </button>
                         </div>
-                        <div className="w-2/12 text-right pr-5">
-                          <strong>Rate</strong>
+                        <div className="flex justify-between gap-2 w-full border-t pt-2 ">
+                          <div className="w-7/12 text-left pl-5">
+                            <strong>Item</strong>
+                          </div>
+                          <div className="w-2/12 text-right pr-5">
+                            <strong>Rate</strong>
+                          </div>
+                          <div className="w-1/12 text-right pr-5">
+                            <strong>Qty</strong>
+                          </div>
+                          <div className="w-2/12 text-right pr-5">
+                            <strong>Amount</strong>
+                          </div>
                         </div>
-                        <div className="w-1/12 text-right pr-5">
-                          <strong>Qty</strong>
-                        </div>
-                        <div className="w-2/12 text-right pr-5">
-                          <strong>Amount</strong>
-                        </div>
-                      </div>
 
-                      <div className="extra-charge-grid">
-                        {(chargesByBooking[booking.id] || []).map((charge) => {
-                          const isOther =
-                            charge.id.startsWith("others-") ||
-                            charge.id === "others" ||
-                            charge.id.startsWith("custom-");
+                        <div className="extra-charge-grid">
+                          {(chargesByBooking[booking.id] || []).map(
+                            (charge) => {
+                              const isOther =
+                                charge.id.startsWith("others-") ||
+                                charge.id === "others" ||
+                                charge.id.startsWith("custom-");
 
-                          return (
-                            <div
-                              className="bg-white border border-gray-300 p-2 rounded flex grow items-center gap-2 w-full"
-                              key={charge.id}
-                            >
-                              {isOther ? (
-                                <div className="w-6/12 flex items-center ">
-                                  <div className="w-1/12">
-                                    <button
-                                      type="button"
-                                      className="charge-remove mr-2"
-                                      aria-label={`Remove ${charge.label}`}
-                                      onClick={() =>
-                                        removeCharge(booking.id, charge.id)
-                                      }
-                                    >
-                                      ×
-                                    </button>
-                                  </div>
-                                  <div className="w-11/12">
+                              return (
+                                <div
+                                  className="bg-white border border-gray-300 p-2 rounded flex grow items-center gap-2 w-full"
+                                  key={charge.id}
+                                >
+                                  {isOther ? (
+                                    <div className="w-6/12 flex items-center ">
+                                      <div className="w-1/12">
+                                        <button
+                                          type="button"
+                                          className="charge-remove mr-2"
+                                          aria-label={`Remove ${charge.label}`}
+                                          onClick={() =>
+                                            removeCharge(booking.id, charge.id)
+                                          }
+                                        >
+                                          ×
+                                        </button>
+                                      </div>
+                                      <div className="w-11/12">
+                                        <input
+                                          className="border border-gray-300 p-2 rounded"
+                                          aria-label="Other charge item"
+                                          placeholder="Item name"
+                                          value={
+                                            charge.label === "Others"
+                                              ? ""
+                                              : charge.label
+                                          }
+                                          onChange={(event) =>
+                                            updateCharge(
+                                              booking.id,
+                                              charge.id,
+                                              "label",
+                                              event.target.value,
+                                            )
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="w-6/12 strong">
+                                      <button
+                                        type="button"
+                                        className="charge-remove mr-2"
+                                        aria-label={`Remove ${charge.label}`}
+                                        onClick={() =>
+                                          removeCharge(booking.id, charge.id)
+                                        }
+                                      >
+                                        ×
+                                      </button>
+                                      <strong>{charge.label}</strong>
+                                    </div>
+                                  )}
+                                  <div className="w-2/12 ">
                                     <input
-                                      className="border border-gray-300 p-2 rounded"
-                                      aria-label="Other charge item"
-                                      placeholder="Item name"
-                                      value={
-                                        charge.label === "Others"
-                                          ? ""
-                                          : charge.label
-                                      }
+                                      className="w-full text-right border border-gray-300 p-2 rounded"
+                                      type="number"
+                                      min="0"
+                                      value={charge.rate}
                                       onChange={(event) =>
                                         updateCharge(
                                           booking.id,
                                           charge.id,
-                                          "label",
+                                          "rate",
                                           event.target.value,
                                         )
                                       }
                                     />
                                   </div>
+                                  <div className="w-1/12 ">
+                                    <input
+                                      className="w-full text-right border border-gray-300 p-2 rounded"
+                                      type="number"
+                                      min="0"
+                                      value={charge.quantity}
+                                      onChange={(event) =>
+                                        updateCharge(
+                                          booking.id,
+                                          charge.id,
+                                          "quantity",
+                                          event.target.value,
+                                        )
+                                      }
+                                    />
+                                  </div>
+                                  <div className="w-2/12 text-right">
+                                    <strong>
+                                      ₹
+                                      {(
+                                        charge.rate * charge.quantity
+                                      ).toLocaleString("en-IN")}
+                                    </strong>
+                                  </div>
                                 </div>
-                              ) : (
-                                <div className="w-6/12 strong">
-                                  <button
-                                    type="button"
-                                    className="charge-remove mr-2"
-                                    aria-label={`Remove ${charge.label}`}
-                                    onClick={() =>
-                                      removeCharge(booking.id, charge.id)
-                                    }
-                                  >
-                                    ×
-                                  </button>
-                                  <strong>{charge.label}</strong>
-                                </div>
+                              );
+                            },
+                          )}
+                        </div>
+
+                        <div className="financial-summary-grid">
+                          <label>
+                            Discount (₹)
+                            <input
+                              type="number"
+                              min="0"
+                              value={draft.discount}
+                              data-discount={booking.id}
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => ({
+                                  ...current,
+                                  discount: normalizeNonNegative(
+                                    Number(event.target.value || 0),
+                                  ),
+                                }))
+                              }
+                            />
+                          </label>
+                          <label>
+                            Advance received (₹)
+                            <input
+                              type="number"
+                              min="0"
+                              value={draft.advanceAmount}
+                              data-advance={booking.id}
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => ({
+                                  ...current,
+                                  advanceAmount: normalizeNonNegative(
+                                    Number(event.target.value || 0),
+                                  ),
+                                }))
+                              }
+                            />
+                          </label>
+                          <label>
+                            Payment mode
+                            <select
+                              value={draft.paymentMode || "cash"}
+                              data-payment-mode={booking.id}
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => ({
+                                  ...current,
+                                  paymentMode: event.target
+                                    .value as PaymentMode,
+                                }))
+                              }
+                            >
+                              <option value="cash">Cash</option>
+                              <option value="online">Online</option>
+                            </select>
+                          </label>
+                          <label>
+                            UTR number
+                            <input
+                              value={draft.utrNumber}
+                              data-utr={booking.id}
+                              placeholder="Required for online"
+                              onChange={(event) =>
+                                updateBookingDraft(booking, (current) => ({
+                                  ...current,
+                                  utrNumber: event.target.value,
+                                }))
+                              }
+                            />
+                          </label>
+                        </div>
+
+                        <div className="financial-totals">
+                          <div>
+                            <span>Suggested base cost</span>
+                            <strong>
+                              ₹
+                              {Number(estimate.baseCost || 0).toLocaleString(
+                                "en-IN",
                               )}
-                              <div className="w-2/12 ">
-                                <input
-                                  className="w-full text-right border border-gray-300 p-2 rounded"
-                                  type="number"
-                                  min="0"
-                                  value={charge.rate}
-                                  onChange={(event) =>
-                                    updateCharge(
-                                      booking.id,
-                                      charge.id,
-                                      "rate",
-                                      event.target.value,
-                                    )
-                                  }
-                                />
-                              </div>
-                              <div className="w-1/12 ">
-                                <input
-                                  className="w-full text-right border border-gray-300 p-2 rounded"
-                                  type="number"
-                                  min="0"
-                                  value={charge.quantity}
-                                  onChange={(event) =>
-                                    updateCharge(
-                                      booking.id,
-                                      charge.id,
-                                      "quantity",
-                                      event.target.value,
-                                    )
-                                  }
-                                />
-                              </div>
-                              <div className="w-2/12 text-right">
-                                <strong>
-                                  ₹
-                                  {(
-                                    charge.rate * charge.quantity
-                                  ).toLocaleString("en-IN")}
-                                </strong>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Other charges</span>
+                            <strong>
+                              ₹
+                              {Number(
+                                estimate.extraChargeTotal || 0,
+                              ).toLocaleString("en-IN")}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Discount</span>
+                            <strong>
+                              − ₹
+                              {Number(estimate.discount || 0).toLocaleString(
+                                "en-IN",
+                              )}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Final amount</span>
+                            <strong>
+                              ₹
+                              {Number(estimate.finalAmount || 0).toLocaleString(
+                                "en-IN",
+                              )}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Advance received</span>
+                            <strong>
+                              ₹
+                              {Number(
+                                estimate.advanceAmount || 0,
+                              ).toLocaleString("en-IN")}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>Balance</span>
+                            <strong>
+                              ₹
+                              {Number(
+                                estimate.balanceAmount || 0,
+                              ).toLocaleString("en-IN")}
+                            </strong>
+                          </div>
+                        </div>
 
-                      <div className="financial-summary-grid">
-                        <label>
-                          Discount (₹)
-                          <input
-                            type="number"
-                            min="0"
-                            defaultValue={booking.discount ?? 0}
-                            data-discount={booking.id}
-                          />
-                        </label>
-                        <label>
-                          Advance received (₹)
-                          <input
-                            type="number"
-                            min="0"
-                            defaultValue={booking.advanceAmount ?? 0}
-                            data-advance={booking.id}
-                          />
-                        </label>
-                        <label>
-                          Payment mode
-                          <select
-                            defaultValue={booking.paymentMode || "cash"}
-                            data-payment-mode={booking.id}
-                          >
-                            <option value="cash">Cash</option>
-                            <option value="online">Online</option>
-                          </select>
-                        </label>
-                        <label>
-                          UTR number
-                          <input
-                            defaultValue={booking.utrNumber || ""}
-                            data-utr={booking.id}
-                            placeholder="Required for online"
-                          />
-                        </label>
-                      </div>
-
-                      <div className="financial-totals">
-                        <div>
-                          <span>Suggested base cost</span>
-                          <strong>
-                            ₹
-                            {Number(booking.totalCost || 0).toLocaleString(
-                              "en-IN",
-                            )}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Other charges</span>
-                          <strong>
-                            ₹
-                            {Number(
-                              booking.extraChargeTotal || 0,
-                            ).toLocaleString("en-IN")}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Discount</span>
-                          <strong>
-                            − ₹
-                            {Number(booking.discount || 0).toLocaleString(
-                              "en-IN",
-                            )}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Final amount</span>
-                          <strong>
-                            ₹
-                            {Number(booking.finalAmount || 0).toLocaleString(
-                              "en-IN",
-                            )}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Advance received</span>
-                          <strong>
-                            ₹
-                            {Number(booking.advanceAmount || 0).toLocaleString(
-                              "en-IN",
-                            )}
-                          </strong>
-                        </div>
-                        <div>
-                          <span>Balance</span>
-                          <strong>
-                            ₹
-                            {Number(booking.balanceAmount || 0).toLocaleString(
-                              "en-IN",
-                            )}
-                          </strong>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        className="staff-save-button"
-                        onClick={() => saveFinancialDetails(booking)}
-                      >
-                        Save charges & payment
-                      </button>
-                    </section>
-                  )}
-                </article>
-              ))}
+                        <button
+                          type="button"
+                          className="staff-save-button"
+                          onClick={() => saveBooking(booking, draft)}
+                        >
+                          Save Booking
+                        </button>
+                      </section>
+                    )}
+                  </article>
+                );
+              })}
 
               {!selectedDate && bookings.length > 0 && (
                 <p className="staff-empty">Select a date to view bookings.</p>
@@ -1675,4 +1769,137 @@ function createDefaultCharges(
     quantity: option.quantity,
     amount: option.rate * option.quantity,
   }));
+}
+
+function normalizeNonNegative(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return Math.max(0, value);
+}
+
+function clampRoomCount(value: number) {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(1, Math.min(8, Math.floor(value)));
+}
+
+function normalizeSelections(selections: string[]) {
+  if (selections.includes("full-property")) return ["full-property"];
+  return Array.from(new Set(selections));
+}
+
+function createBookingDraft(booking: Booking): BookingDraft {
+  return {
+    status: booking.status,
+    internalNotes: booking.internalNotes || "",
+    startDate: booking.startDate,
+    startTime: booking.startTime,
+    endDate: booking.endDate,
+    endTime: booking.endTime,
+    selections: [...booking.selections],
+    roomCount: clampRoomCount(booking.roomCount || 1),
+    extendedLawn: booking.extendedLawn,
+    selectionCosts: { ...booking.selectionCosts },
+    extendedLawnCost:
+      typeof booking.extendedLawnCost === "number"
+        ? normalizeNonNegative(booking.extendedLawnCost)
+        : null,
+    discount: normalizeNonNegative(booking.discount),
+    advanceAmount: normalizeNonNegative(booking.advanceAmount),
+    paymentMode: booking.paymentMode || "cash",
+    utrNumber: booking.utrNumber || "",
+  };
+}
+
+function calculateBillingUnits(startDate: string, endDate: string) {
+  if (!startDate || !endDate) return 1;
+  if (startDate === endDate) return 1;
+
+  const start = new Date(`${startDate}T00:00:00.000Z`).getTime();
+  const end = new Date(`${endDate}T00:00:00.000Z`).getTime();
+
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return 1;
+  }
+
+  return Math.max(1, Math.round((end - start) / 86400000));
+}
+
+function calculateBookingEstimate({
+  role,
+  draft,
+  defaultSelectionCosts,
+  defaultRoomCost,
+  defaultDormitoryCost,
+  defaultExtendedLawnCost,
+  extraCharges,
+}: {
+  role: "admin" | "frontdesk";
+  draft: BookingDraft;
+  defaultSelectionCosts: Record<string, number>;
+  defaultRoomCost: number | null;
+  defaultDormitoryCost: number | null;
+  defaultExtendedLawnCost: number | null;
+  extraCharges: ExtraCharge[];
+}): BookingEstimate {
+  const selections = normalizeSelections(draft.selections);
+  const billingUnits = calculateBillingUnits(draft.startDate, draft.endDate);
+  const selectionCosts: Record<string, number> = {};
+
+  if (role === "admin") {
+    for (const selection of selections) {
+      selectionCosts[selection] = normalizeNonNegative(
+        draft.selectionCosts[selection],
+      );
+    }
+  } else {
+    for (const selection of selections) {
+      if (selection === "rooms") {
+        selectionCosts[selection] =
+          normalizeNonNegative(defaultRoomCost) *
+          clampRoomCount(draft.roomCount) *
+          billingUnits;
+        continue;
+      }
+
+      if (selection === "dormitory") {
+        selectionCosts[selection] =
+          normalizeNonNegative(defaultDormitoryCost) * billingUnits;
+        continue;
+      }
+
+      selectionCosts[selection] =
+        normalizeNonNegative(defaultSelectionCosts[selection]) * billingUnits;
+    }
+  }
+
+  const hasLawn =
+    selections.includes("lawn") || selections.includes("full-property");
+  const extendedLawnCost =
+    draft.extendedLawn && hasLawn
+      ? role === "admin"
+        ? normalizeNonNegative(draft.extendedLawnCost)
+        : normalizeNonNegative(defaultExtendedLawnCost) * billingUnits
+      : null;
+
+  const baseCost =
+    Object.values(selectionCosts).reduce((sum, cost) => sum + cost, 0) +
+    (extendedLawnCost || 0);
+  const extraChargeTotal = extraCharges.reduce(
+    (sum, charge) => sum + normalizeNonNegative(charge.rate * charge.quantity),
+    0,
+  );
+  const discount = normalizeNonNegative(draft.discount);
+  const advanceAmount = normalizeNonNegative(draft.advanceAmount);
+  const finalAmount = Math.max(0, baseCost + extraChargeTotal - discount);
+  const balanceAmount = Math.max(0, finalAmount - advanceAmount);
+
+  return {
+    selectionCosts,
+    baseCost,
+    extraChargeTotal,
+    discount,
+    advanceAmount,
+    finalAmount,
+    balanceAmount,
+    extendedLawnCost,
+  };
 }
