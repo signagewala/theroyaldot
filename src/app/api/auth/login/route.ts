@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import getMongoClientPromise from "@/lib/mongodb";
-import { createStaffSession } from "@/lib/auth";
+import { createStaffAppToken, createStaffSession } from "@/lib/auth";
 
 export async function POST(request: Request) {
   let body: { email?: unknown; password?: unknown };
@@ -78,16 +78,20 @@ export async function POST(request: Request) {
       );
     }
 
-    await createStaffSession({
+    const staff = {
       id: user._id.toString(),
       name: String(user.name),
       email: String(user.email),
       role: user.role,
-    });
+    };
+    await createStaffSession(staff);
 
     return NextResponse.json({
       success: true,
       role: user.role,
+      ...(request.headers.get("x-client") === "royal-dot-app"
+        ? { token: await createStaffAppToken(staff), staff }
+        : {}),
     });
   } catch (error) {
     console.error("Unable to process staff login:", error);
