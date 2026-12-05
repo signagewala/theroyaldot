@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 const bookingOptions = [
   {
@@ -54,6 +54,7 @@ const features = [
 ];
 
 export default function Home() {
+  const [isMobile, setIsMobile] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [roomCount, setRoomCount] = useState(1);
   const [extendedLawn, setExtendedLawn] = useState(false);
@@ -64,6 +65,20 @@ export default function Home() {
 
   const hasLawn =
     selected.includes("lawn") || selected.includes("full-property");
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 767px)");
+    const updateIsMobile = (event?: MediaQueryListEvent) => {
+      setIsMobile(event ? event.matches : mediaQuery.matches);
+    };
+
+    updateIsMobile();
+    mediaQuery.addEventListener("change", updateIsMobile);
+
+    return () => {
+      mediaQuery.removeEventListener("change", updateIsMobile);
+    };
+  }, []);
 
   function toggleSelection(id: string, checked: boolean) {
     setSelected((current) => {
@@ -150,24 +165,53 @@ export default function Home() {
 
   return (
     <main>
-      <header className="site-header">
-        <a className="flex gap-4" href="#home" aria-label="The Royal Dot home">
-          <img
-            className=""
-            src="/brandmark.png"
-            alt="The Royal Dot"
-            width={48}
-            // height={48}
-          />
-          <span className="text-white text-nowrap flex flex-col">
-            <strong>THE ROYAL DOT</strong>
-            <small>BANQUET & RESORT</small>
+      <header
+        className={`${
+          isMobile
+            ? "absolute z-50 top-0 w-screen flex flex-col justify-center"
+            : "site-header"
+        }`}
+      >
+        <a
+          className={`${
+            isMobile
+              ? "flex flex-col justify-center items-center h-40 w-full bg-black/30 backdrop-blur-md"
+              : "flex gap-4"
+          }`}
+          href="#home"
+          aria-label="The Royal Dot home"
+        >
+          {isMobile ? (
+            <img
+              className=""
+              src="/brandmark.png"
+              alt="The Royal Dot"
+              width={200}
+              // height={48}
+            />
+          ) : (
+            <img
+              className=""
+              src="/brandmark.png"
+              alt="The Royal Dot"
+              width={48}
+              // height={48}
+            />
+          )}
+          <span
+            className={`${
+              isMobile ? "text-white" : "text-black text-nowrap flex flex-col"
+            }`}
+          >
+            <strong hidden={isMobile}>THE ROYAL DOT</strong>
+            <small hidden={isMobile}>BANQUET & RESORT</small>
           </span>
         </a>
-        <nav className="text-white flex">
+        <nav hidden={isMobile} className="text-black flex gap-4">
           <a href="#spaces">The spaces</a>
           <a href="#experience">The experience</a>
           <a href="#stay">Stay with us</a>
+          <a href="#enquire">Book Now</a>
         </nav>
         {/* <a className="header-cta" href="#enquire">
           Plan your event <span aria-hidden="true">↗</span>
@@ -201,8 +245,11 @@ export default function Home() {
         <div className="hero-side-note">GATHER WELL · CELEBRATE FULLY</div>
       </section>
 
-      <section className="intro-section" id="experience">
-        <div className="intro-label">
+      <section
+        className={`${isMobile ? "h-full pt-20 pb-20 flex flex-col justify-center gap-20 pl-2 pr-2" : "intro-section"}`}
+        id="experience"
+      >
+        <div className={`${isMobile ? "intro-label pl-6" : "intro-label"}`}>
           <span className="eyebrow">A PLACE TO COME TOGETHER</span>
           <span className="ornament">✳</span>
         </div>
@@ -230,14 +277,19 @@ export default function Home() {
             <span>ft banquet hall</span>
           </div>
           <div>
-            <strong>8 + 1</strong>
+            <strong>7 + 1</strong>
             <span>rooms & dormitory</span>
           </div>
         </div>
       </section>
 
-      <section className="spaces-section" id="spaces">
-        <div className="section-heading">
+      <section
+        className={`${isMobile ? "flex flex-col gap-10" : "spaces-section"}`}
+        id="spaces"
+      >
+        <div
+          className={`${isMobile ? "section-heading pl-6" : "section-heading"}`}
+        >
           <div>
             <span className="eyebrow">ROOM FOR EVERY OCCASION</span>
             <h2>
@@ -249,7 +301,7 @@ export default function Home() {
             property your own.
           </p>
         </div>
-        <div className="spaces-grid">
+        <div className={`${isMobile ? "flex flex-col gap-10" : "spaces-grid"}`}>
           <article className="space-card space-hall">
             <div className="space-photo">
               <span className="space-index">01 / THE HALL</span>
@@ -295,7 +347,9 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="details-section">
+      <section
+        className={`${isMobile ? "flex flex-col-reverse gap-10" : "details-section"}`}
+      >
         <div
           className="details-photo"
           role="img"
@@ -353,7 +407,10 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="booking-section" id="enquire">
+      <section
+        className={isMobile ? "flex flex-col " : "booking-section"}
+        id="enquire"
+      >
         <div className="booking-intro">
           <span className="eyebrow">YOUR DAY, YOUR WAY</span>
           <h2>
@@ -557,21 +614,9 @@ export default function Home() {
       </section>
 
       <footer className="site-footer">
-        <a className="brand footer-brand" href="#home">
-          <span className="brand-mark">
-            R<span>·</span>D
-          </span>
-          <span className="brand-name">
-            THE ROYAL DOT<small>BANQUET & RESORT</small>
-          </span>
-        </a>
-        <p>Made for moments that bring us closer.</p>
-        <a href="#home" className="back-top">
-          BACK TO TOP ↑
-        </a>
         <div className="footer-bottom">
           <span>© The Royal Dot</span>
-          <span>Puranpur, Pilibhit · Uttar Pradesh</span>
+          <span>350, Sirsa Road, Puranpur, Pilibhit · Uttar Pradesh</span>
         </div>
       </footer>
     </main>
